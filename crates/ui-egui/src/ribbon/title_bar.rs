@@ -1,52 +1,34 @@
 use super::controls::{act, control_keytip};
 use super::{Color32, Icon, Sense, SheetApp, Stroke, StrokeKind, Tokens, Ui, icon_button, json, pos2, small_button, theme, theme_choices, vec2};
 
-/// macOS draws the window into the title bar (`with_fullsize_content_view`) and AppKit paints the
-/// traffic lights itself, centred in its standard 28 pt title-bar band. Moving them would take
-/// AppKit calls (`unsafe`, forbidden here), so on macOS the title bar is that band: the lights sit
-/// vertically centred in it, with the controls beside them (#170).
 const MAC: bool = cfg!(target_os = "macos");
 
-pub const MAC_TITLE_BAR: f32 = 28.0;
-
-/// The traffic lights as AppKit lays them out: button diameter, centre-to-centre pitch and the
-/// first button's left edge (8–10 pt depending on the macOS version; the larger value keeps the
-/// gap after them from shrinking).
-const MAC_LIGHT: f32 = 12.0;
-
-const MAC_LIGHT_PITCH: f32 = 20.0;
-
-const MAC_LIGHTS_LEFT: f32 = 10.0;
-
-/// Where title-bar content starts on macOS: the end of the three lights plus the gap the lights
-/// keep from the top of the window.
-pub const MAC_CONTENT_LEFT: f32 = MAC_LIGHTS_LEFT + 2.0 * MAC_LIGHT_PITCH + MAC_LIGHT + (MAC_TITLE_BAR - MAC_LIGHT) / 2.0;
-
-/// Leave room for the macOS traffic lights when the content extends into the title bar.
-pub const TITLE_LEFT_PAD: f32 = if MAC { MAC_CONTENT_LEFT } else { 8.0 };
-
-pub(super) const TITLE_BAR_H: f32 = if MAC { MAC_TITLE_BAR } else { 38.0 };
+pub(super) const TITLE_BAR_H: f32 = if MAC { 28.0 } else { 38.0 };
 
 /// The tallest title-bar controls, smaller on macOS to keep a margin in the shorter bar.
 pub(super) const TITLE_CONTROL_H: f32 = if MAC { 22.0 } else { 26.0 };
 
-/// Draws the title bar: drag/maximize, AutoSave toggle, Home/Save/Undo/Redo/More, search, share, comments and theme controls, with a centered truncated title.
+/// Draws the Quick Access Toolbar and supplies title and window dragging for hosts without a
+/// native macOS title bar.
 pub fn title_bar(app: &mut SheetApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     let ch = TITLE_CONTROL_H;
+    let native_title = MAC && app.native_windows;
     egui::Panel::top("title_bar").exact_size(TITLE_BAR_H).frame(egui::Frame::NONE.fill(t.window)).show(ui, |ui| {
         let rect = ui.max_rect();
-        // Dragging the empty title area moves the window.
-        let bg = ui.interact(rect, ui.scope_id().with("drag_title"), Sense::click_and_drag());
-        if bg.drag_started() {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-        }
-        if bg.double_clicked() {
-            let max = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+        if !native_title {
+            // Dragging the empty title area moves the window.
+            let bg = ui.interact(rect, ui.scope_id().with("drag_title"), Sense::click_and_drag());
+            if bg.drag_started() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            if bg.double_clicked() {
+                let max = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+            }
         }
         ui.horizontal_centered(|ui| {
-            ui.add_space(TITLE_LEFT_PAD);
+            ui.add_space(8.0);
             // AutoSave toggle (saves after each change when the workbook has a file).
             ui.label(egui::RichText::new(app.ui.language.tr("AutoSave")).font(theme::ui_font(12.5)).color(t.text_dim));
             let on = app.ui.autosave;
@@ -150,7 +132,7 @@ pub fn title_bar(app: &mut SheetApp, ui: &mut Ui) {
                 // Quick light/dark switch (#194); right-click offers System as well. The same
                 // choice lives in File › Display theme and the View tab.
                 let lang = app.ui.language;
-                let theme = icon_button(ui, Icon::Appearance, t.text_dim, "Dark Mode", vec2(28.0, 26.0));
+                let theme = icon_button(ui, Icon::Appearance, t.text_dim, "Dark Mode", vec2(28.0, ch));
                 let dark = ui.ctx().theme() == egui::Theme::Dark;
                 theme.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, dark, lang.tr("Dark Mode")));
                 if theme.clicked() {
@@ -159,11 +141,13 @@ pub fn title_bar(app: &mut SheetApp, ui: &mut Ui) {
                 theme.context_menu(|ui| theme_choices(app, ui));
                 ui.min_rect().left()
             });
-            // Centred title, cut with "…" so it never runs under the controls on either side.
-            let title = app.session.active().map(|d| d.display_title()).unwrap_or_default();
-            let dirty = app.session.active().is_some_and(|d| d.is_dirty());
-            let max_w = title_max_width(rect.center().x, left_end, right.inner);
-            paint_title(ui, rect.center(), &title, dirty, max_w, t.text);
+            if !native_title {
+                // Centred title, cut with "…" so it never runs under the controls on either side.
+                let title = app.session.active().map(|d| d.display_title()).unwrap_or_default();
+                let dirty = app.session.active().is_some_and(|d| d.is_dirty());
+                let max_w = title_max_width(rect.center().x, left_end, right.inner);
+                paint_title(ui, rect.center(), &title, dirty, max_w, t.text);
+            }
         });
     });
 }
@@ -326,14 +310,6 @@ pub fn window_frame(app: &mut SheetApp, ctx: &egui::Context) {
 #[cfg(test)]
 mod title_bar_tests {
     use super::*;
-
-    #[test]
-    fn mac_title_bar_centres_and_clears_the_traffic_lights() {
-        // The lights are centred in the bar, and content keeps the same gap after them.
-        let margin = (MAC_TITLE_BAR - MAC_LIGHT) / 2.0;
-        let lights_end = MAC_LIGHTS_LEFT + 2.0 * MAC_LIGHT_PITCH + MAC_LIGHT;
-        assert_eq!(MAC_CONTENT_LEFT - lights_end, margin);
-    }
 
     #[test]
     fn title_fits_between_the_controls() {

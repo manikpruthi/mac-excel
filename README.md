@@ -22,6 +22,8 @@ See [Differences from GridCraft](#differences-from-gridcraft).
 - **Excel's interface.** Ribbon tabs, Quick Access Toolbar, formula bar with Name Box, sheet tabs,
   status-bar statistics, Format Cells, Paste Special, Find & Replace, Go To, fill handle,
   point-mode formula entry with coloured references, and Excel's keyboard shortcuts and key tips.
+- **macOS window controls.** The workbook title and close, minimize and full-screen buttons sit in
+  the native title bar, with AutoSave and the Quick Access Toolbar directly below.
 - **Calculation.** Dependency-graph engine with incremental recalculation, dynamic arrays and
   spilling, legacy Ctrl+Shift+Enter arrays, 500+ worksheet functions, LET, LAMBDA, MAP, REDUCE,
   SCAN, BYROW, BYCOL, structured table references, names, iterative calculation.
@@ -84,6 +86,8 @@ cargo xtask ci
 ```
 
 Releases are built by hand with `./package.sh`; see [docs/releasing.md](docs/releasing.md).
+The [Active Cell icon](assets/app-icon/mac-excel.svg) is original vector artwork used in the Dock
+and Finder.
 
 ## Permissions
 

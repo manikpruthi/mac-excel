@@ -249,7 +249,7 @@ fn open_with_system(target: &str) {
 
 fn icon() -> Option<egui::IconData> {
     #[cfg(target_os = "macos")]
-    let bytes = include_bytes!("../../../assets/app-icon/gridcraft-macos-512.png");
+    let bytes = include_bytes!("../../../assets/app-icon/mac-excel-512.png");
     #[cfg(not(target_os = "macos"))]
     let bytes = include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.gridcraft.png");
     let img = image::load_from_memory(bytes).ok()?.to_rgba8();
@@ -510,6 +510,8 @@ fn main() -> eframe::Result<()> {
     // Flatpak package carries its own id instead, which is what its .desktop file and portal name.
     let window_app_id =
         std::env::var("FLATPAK_ID").ok().filter(|id| !id.is_empty()).unwrap_or_else(|| gridcraft_ui_egui::channel::app_id().to_string());
+    // Keep the macOS content area below AppKit's title bar so its window buttons
+    // and the workbook's Quick Access Toolbar occupy separate regions.
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Mac Excel")
         .with_inner_size([1440.0, 900.0])
@@ -517,9 +519,6 @@ fn main() -> eframe::Result<()> {
         .with_app_id(window_app_id)
         .with_drag_and_drop(true)
         .with_decorations(!app.window_controls);
-    if cfg!(target_os = "macos") {
-        viewport = viewport.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false);
-    }
     if let Some(i) = icon() {
         viewport = viewport.with_icon(i);
     }

@@ -45,7 +45,7 @@ lipo -create "$TARGET_DIR/aarch64-apple-darwin/$PROFILE_DIR/gridcraft-cli" "$TAR
     -output "$BUILD_DIR/mac-excel-cli"
 lipo -info "$APP/Contents/MacOS/$APP_NAME"
 
-cp assets/app-icon/gridcraft.icns "$APP/Contents/Resources/$APP_NAME.icns"
+cp assets/app-icon/mac-excel.icns "$APP/Contents/Resources/$APP_NAME.icns"
 cp NOTICE ATTRIBUTION.md "$APP/Contents/Resources/"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" -e "s/@BUILD_SHA@/$GRIDCRAFT_BUILD_SHA/g" \
     -e "s#<string>GridCraft</string>#<string>$BUNDLE_NAME</string>#g" \

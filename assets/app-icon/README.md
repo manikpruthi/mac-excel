@@ -1,4 +1,16 @@
-# GridCraft app icon (PLACEHOLDER)
+# App icons
+
+## Mac Excel
+
+Mac Excel uses the green **Active Cell** icon, drawn as a nine-cell grid with a selected
+cell and fill handle. `mac-excel.svg` is the source. The 512 px PNG is embedded for the
+running app and the ICNS is copied into the macOS bundle by the root `build.sh`.
+
+To update the bundle icon, render the SVG at the standard 16, 32, 128, 256 and 512 px
+iconset sizes and their 2× variants. Run `iconutil -c icns MacExcel.iconset -o mac-excel.icns`
+and use the 512 px rendering for `mac-excel-512.png`.
+
+## GridCraft app icon (PLACEHOLDER)
 
 **This icon is temporary.** Every Crafting App's icon is an engraved creature portrait that the
 product owner makes; GridCraft's hasn't been made yet.
@@ -36,7 +48,7 @@ body with a transparent margin.
 |---|---|
 | `gridcraft.svg` | Canonical artwork; also `hicolor/scalable` |
 | `gridcraft-1024.png` | 1024 px render of the full tile |
-| `gridcraft-macos-512.png` | Runtime Dock icon on macOS (for `apps/gridcraft` to embed) |
+| `gridcraft-macos-512.png` | Inherited GridCraft Dock artwork |
 | `gridcraft.icns` | macOS bundle icon (`CFBundleIconFile`) |
 | `gridcraft.ico` | Windows exe icon, 16–256 px (embedded by `apps/gridcraft/build.rs`) |
 | `hicolor/<size>/apps/ai.storyteller.gridcraft.png` | Linux icon theme, 16–512 px; the 256 px one is also the runtime window icon on Windows and Linux |
