@@ -192,10 +192,11 @@ fn part_text(x: f64) -> String {
         }
     } else {
         // Below 1: fixed while the decimal places the 15 significant digits need (the leading
-        // zeros plus the digits, trailing zeros trimmed) are at most 15, scientific otherwise.
+        // zeros plus the digits, trailing zeros trimmed) are at most 19 (21 chars with `0.`),
+        // scientific otherwise.
         let zeros = (-exp - 1).max(0) as usize;
         let sig = digits.trim_end_matches('0');
-        if zeros + sig.len() <= 15 {
+        if zeros + sig.len() <= 19 {
             format!("{sign}0.{}{}", "0".repeat(zeros), sig)
         } else {
             let (head, tail) = sig.split_at(1);

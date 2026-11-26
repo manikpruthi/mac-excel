@@ -45,7 +45,7 @@ fn book(privacy: bool) -> Workbook {
     );
     Workbook {
         sheets: vec![Arc::new(sheet)],
-        filter_privacy: privacy,
+        remove_personal_info: privacy,
         props: DocProps { author: "Ann".into(), company: "Acme".into(), ..Default::default() },
         ..Workbook::default()
     }
@@ -58,7 +58,7 @@ fn privacy_setting_is_saved_and_read_back() {
         let wb = part(&bytes, "xl/workbook.xml");
         assert_eq!(wb.contains("filterPrivacy=\"1\""), privacy, "{wb}");
         let (back, _) = read_xlsx(&bytes).unwrap();
-        assert_eq!(back.filter_privacy, privacy);
+        assert_eq!(back.remove_personal_info, privacy);
     }
 }
 

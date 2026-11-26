@@ -114,7 +114,8 @@ fn escape_leaves_file_fields_before_closing_the_view() {
         let copies = h.state().printing.settings.copies;
 
         h.key_press(egui::Key::Escape);
-        h.run_steps(3);
+        // With GridCraft's frame input, as the shells give it: Escape leaves the framework's fields too.
+        crate::support::frames(&mut h, 3);
         assert_eq!(page(&h), Some(page_id), "Esc in {label} keeps File open");
         assert!(!h.ctx.text_edit_focused(), "Esc leaves {label}");
         assert_eq!(h.state().session.active().unwrap().revision, revision, "Esc does not commit {label}");
@@ -125,7 +126,8 @@ fn escape_leaves_file_fields_before_closing_the_view() {
         }
 
         h.key_press(egui::Key::Escape);
-        h.run_steps(3);
+        // With GridCraft's frame input, as the shells give it: Escape leaves the framework's fields too.
+        crate::support::frames(&mut h, 3);
         assert_eq!(page(&h), None, "the next Esc returns to the sheet");
     }
 }
@@ -164,6 +166,56 @@ fn save_actions_include_the_cell_draft_and_close_keeps_the_unsaved_prompt() {
     assert_eq!(h.state().session.documents().len(), 1);
     assert_eq!(h.state().dialog.as_ref().map(|d| d.name()), Some("saveChanges"));
     assert_eq!(h.state().session.active().unwrap().wb.active().unwrap().value(CellRef::new(0, 0)), Value::Number(123.0));
+}
+
+/// Where the title bar's icon button for `name` is. Its icon has no text, so it is found by
+/// hovering along the title bar until its tooltip ("Save (⌘S)") shows.
+fn title_bar_button(h: &mut egui_kittest::Harness<'static, SheetApp>, name: &str) -> egui::Pos2 {
+    let autosave = h.get_by_label("AutoSave").rect();
+    let tip = format!("{name} (");
+    let mut x = autosave.right();
+    while x < autosave.right() + 300.0 {
+        let at = egui::pos2(x, autosave.center().y);
+        h.hover_at(at);
+        h.run_steps(3);
+        // The button's accessible label carries its tooltip, so the node found may be the button
+        // itself rather than a tooltip at the pointer: aim at the node.
+        if let Some(node) = h.query_by_label_contains(&tip) {
+            return node.rect().center();
+        }
+        x += 6.0;
+    }
+    panic!("no title bar button shows a {tip:?} tooltip");
+}
+
+#[test]
+fn the_title_bar_save_button_saves_the_cell_being_typed() {
+    // Regression test for #223: the title bar's Save button saved the file without the cell the
+    // user was still typing in.
+    let dir = std::env::temp_dir().join(format!("gridcraft-title-bar-save-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Book.xlsx").to_string_lossy().into_owned();
+    let mut h = harness(Services::default());
+    h.state_mut().run("file.save", serde_json::json!({"path": &path})).unwrap();
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("123".into()));
+    h.run_steps(2);
+    assert!(h.state().editor.is_some());
+    let save = title_bar_button(&mut h, "Save");
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton {
+            pos: save,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    assert!(h.state().editor.is_none(), "Save commits the cell draft");
+    let (wb, _) = gridcraft_engine::io::open_bytes("Book.xlsx", &std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(wb.active().unwrap().value(CellRef::new(0, 0)), Value::Number(123.0), "the saved file has the typed value");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -319,7 +371,12 @@ fn closing_the_window_asks_about_every_unsaved_workbook() {
     let sent = click_commands(&mut h, "Don't Save");
     assert!(sent.contains(&egui::ViewportCommand::Close), "once every workbook is answered the window closes: {sent:?}");
     let sent = request_window_close(&mut h);
-    assert!(!sent.contains(&egui::ViewportCommand::CancelClose), "the close that follows is let through");
+    // On macOS, `craft_quit::quit()` handles allowed closes by cancelling egui's window close and
+    // scheduling `NSApplication::terminate:` so the Touch Bar KVO observer isn't torn down mid-loop.
+    if !cfg!(target_os = "macos") {
+        assert!(!sent.contains(&egui::ViewportCommand::CancelClose), "the close that follows is let through");
+    }
+    assert!(h.state().dialog.is_none());
 }
 
 #[test]
@@ -331,7 +388,9 @@ fn closing_the_window_can_save_first_and_a_saved_workbook_closes_at_once() {
     h.state_mut().run("file.save", serde_json::json!({"path": &path})).unwrap();
     h.run_steps(2);
     let sent = request_window_close(&mut h);
-    assert!(!sent.contains(&egui::ViewportCommand::CancelClose), "nothing unsaved: the window just closes");
+    if !cfg!(target_os = "macos") {
+        assert!(!sent.contains(&egui::ViewportCommand::CancelClose), "nothing unsaved: the window just closes");
+    }
     assert!(h.state().dialog.is_none());
 
     // A cell still being typed is an unsaved change too.

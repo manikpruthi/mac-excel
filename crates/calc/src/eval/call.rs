@@ -2,7 +2,6 @@ use super::array::{Acc, Agg, zip2, zip3};
 use super::format::same_kind;
 use super::special::{ev_shape, resized_sum_range, resizes_sum_range};
 use super::{Area, Arg, Array, CellError, Ev, Evaluator, Expr, FnCtx, Lambda, Pipe, Value, compare, err};
-use gridcraft_model::features::pivot::agg;
 use std::sync::Arc;
 
 impl<'h> Evaluator<'h> {
@@ -53,13 +52,16 @@ impl<'h> Evaluator<'h> {
             "ISFORMULA" | "FORMULATEXT" => {
                 let Some(Ev::R(a)) = args.first().map(|a| self.eval(a)) else { return err(CellError::NA) };
                 let Some(a) = a.first() else { return err(CellError::NA) };
-                let f = self.host.workbook().sheet(a.sheet).and_then(|s| s.cell(a.range.start)).and_then(|c| c.formula.clone());
+                let wb = self.host.workbook();
+                let f = wb.sheet(a.sheet).and_then(|s| s.cell(a.range.start)).and_then(|c| c.formula.clone());
+                // A formula formatted Hidden on a protected sheet stays hidden from FORMULATEXT too.
+                let hidden = wb.sheet(a.sheet).is_some_and(|s| s.is_protected() && wb.styles.get(s.style_id(a.range.start)).protection.hidden);
                 if name == "ISFORMULA" {
                     Ev::V(Value::Bool(f.is_some()))
                 } else {
                     match f {
-                        Some(f) => Ev::V(Value::text(format!("={}", f.text))),
-                        None => err(CellError::NA),
+                        Some(f) if !hidden => Ev::V(Value::text(format!("={}", f.text))),
+                        _ => err(CellError::NA),
                     }
                 }
             }
@@ -70,7 +72,7 @@ impl<'h> Evaluator<'h> {
             "XLOOKUP" => self.xlookup(args),
             "CELL" => self.cell_info(args),
             "TRIMRANGE" => self.trimrange(args),
-            "GETPIVOTDATA" => self.get_pivotdata(args),
+            "GETPIVOTDATA" => self.getpivotdata(args),
             "SUBTOTAL" | "AGGREGATE" => self.subtotal(name, args),
             "TEXT" => {
                 if args.len() != 2 {
@@ -133,89 +135,6 @@ impl<'h> Evaluator<'h> {
                 self.builtin(name, args)
             }
             _ => self.builtin(name, args),
-        }
-    }
-
-    /// GETPIVOTDATA: the value a PivotTable's definition aggregates over the records its
-    /// field/item pairs describe, recomputed from the source (the model's `agg::select`). The
-    /// pivot is the most recently created one whose output contains the reference; anything the
-    /// pairs don't describe — no pivot at the reference, an unknown field or item, a combination
-    /// a report filter hides — is #REF!, as Excel documents it.
-    fn get_pivotdata(&mut self, args: &[Expr]) -> Ev {
-        if args.len() < 2 || args.len() > 254 || args.len() % 2 == 1 {
-            return err(CellError::Value);
-        }
-        // A pair argument may be a reference: the cell's value is the field or item name.
-        let text = |v: Value| -> Result<String, CellError> { v.to_text() };
-        let field = match self.eval(&args[0]) {
-            Ev::V(v) => match text(v) {
-                Ok(t) => t,
-                Err(e) => return err(e),
-            },
-            Ev::R(a) => match a.first() {
-                Some(area) => match text(self.host.cell_value(area.sheet, area.range.start)) {
-                    Ok(t) => t,
-                    Err(e) => return err(e),
-                },
-                None => return err(CellError::Value),
-            },
-            Ev::L(_) => return err(CellError::Value),
-        };
-        let (sheet, at) = match self.eval(&args[1]) {
-            Ev::R(a) => match a.first() {
-                Some(area) => (area.sheet, area.range.start),
-                None => return err(CellError::Ref),
-            },
-            Ev::V(Value::Error(e)) => return err(e),
-            _ => return err(CellError::Ref),
-        };
-        let mut pairs = Vec::new();
-        for chunk in args[2..].chunks(2) {
-            let name = match self.eval(&chunk[0]) {
-                Ev::V(v) => match text(v) {
-                    Ok(t) => t,
-                    Err(e) => return err(e),
-                },
-                Ev::R(a) => match a.first() {
-                    Some(area) => match text(self.host.cell_value(area.sheet, area.range.start)) {
-                        Ok(t) => t,
-                        Err(e) => return err(e),
-                    },
-                    None => return err(CellError::Value),
-                },
-                Ev::L(_) => return err(CellError::Value),
-            };
-            let items = match self.eval(&chunk[1]) {
-                Ev::V(v) => v,
-                Ev::R(a) => match a.first() {
-                    Some(area) => self.host.cell_value(area.sheet, area.range.start),
-                    None => Value::Empty,
-                },
-                Ev::L(_) => Value::Empty,
-            };
-            if let Value::Error(e) = items {
-                return err(e);
-            }
-            let items = match items {
-                Value::Array(a) => a.data.clone(),
-                v => vec![v],
-            };
-            pairs.push(agg::GetPair { field: name, items });
-        }
-        let wb = self.host.workbook();
-        let Some(sh) = wb.sheet(sheet) else { return err(CellError::Ref) };
-        // The most recently created pivot whose output holds the reference, as Excel takes it.
-        let mut found = None;
-        for (i, pt) in sh.pivots.iter().enumerate() {
-            if pt.last_range.is_some_and(|r| r.contains(at)) {
-                found = Some(i);
-            }
-        }
-        let Some(i) = found else { return err(CellError::Ref) };
-        let pt = sh.pivots[i].clone();
-        match agg::select(wb, &pt, sheet, &field, &pairs) {
-            Ok(Some(value)) => Ev::V(value),
-            Ok(None) | Err(_) => err(CellError::Ref),
         }
     }
 
@@ -288,9 +207,9 @@ impl<'h> Evaluator<'h> {
         let index = self.value(&args[0]);
         if let Value::Array(_) = index {
             let Some(spec) = gridcraft_functions::lookup("CHOOSE") else { return err(CellError::Name) };
-            let mut evaluated = vec![Arg { value: index, from_ref: false }];
+            let mut evaluated = vec![Arg::val(index)];
             for argument in &args[1..] {
-                evaluated.push(Arg { value: self.value(argument), from_ref: false });
+                evaluated.push(Arg::val(self.value(argument)));
             }
             let mut context = FnCtx { ev: self, criteria: None, lambda: None };
             return gridcraft_functions::call(spec, &evaluated, &mut context).pipe(Ev::V);
@@ -436,10 +355,25 @@ impl<'h> Evaluator<'h> {
                 }
                 ev => self.deref(ev),
             };
-            evaluated.push(Arg { value, from_ref });
+            // Only an argument left out (`f(a,,b)`) is omitted; one that computes a blank is given.
+            let blank_value = !from_ref && value == Value::Empty && lambda_at != Some(i) && !matches!(a, Expr::Missing);
+            evaluated.push(Arg { value, from_ref, blank_value });
         }
+        // The function may go through every value it is given (a SUM inside each call of a
+        // LAMBDA over a large array): the values count against the cell's work.
+        let values = evaluated.iter().fold(0u64, |n, a| n.saturating_add(if let Value::Array(x) = &a.value { x.data.len() as u64 } else { 1 }));
+        if !self.spend(values) {
+            return err(CellError::Calc);
+        }
+        let database = criteria.is_some();
         let mut ctx = FnCtx { ev: self, criteria, lambda };
-        gridcraft_functions::call(spec, &evaluated, &mut ctx).pipe(Ev::V)
+        let v = gridcraft_functions::call(spec, &evaluated, &mut ctx);
+        // A computed criterion that ran out of work counted as not met: the result leaves
+        // records out.
+        if database && self.exhausted {
+            return err(CellError::Calc);
+        }
+        Ev::V(v)
     }
 
     /// Performs aggregation operations without copying its ranges: blocks are folded over the stored
@@ -468,6 +402,21 @@ impl<'h> Evaluator<'h> {
     /// Adds one area to `acc`; `Err` is the result the function ends with.
     fn aggregate_area(&mut self, kind: Agg, a: &Area, acc: &mut Acc) -> Result<(), Ev> {
         if !a.range.is_single() {
+            // Adding the block's remembered sum to anything but +0.0 would add in another order.
+            // COUNT never reads the sum, so it may reuse every block.
+            if (kind == Agg::Count || acc.sum.to_bits() == 0)
+                && let Some((sum, count)) = self.host.range_sum(a.sheet, a.range)
+            {
+                acc.sum = sum;
+                acc.count = acc.count.saturating_add(count);
+                return Ok(());
+            }
+            // Folded without building an array, but still walked: the part inside the used
+            // range counts against the cell's work.
+            let r = self.read_range(a);
+            if !self.spend(u64::from(r.height()) * u64::from(r.width())) {
+                return Err(err(CellError::Calc));
+            }
             let mut error = None;
             let walked = self.host.visit_range(a.sheet, a.range, &mut |v| match acc.add_cell(kind, v) {
                 Ok(()) => true,
@@ -487,10 +436,13 @@ impl<'h> Evaluator<'h> {
     /// Adds one argument's value by calling `SUM` and `COUNT` on it, so coercion and error rules
     /// stay in one place (`AVERAGE` of an argument is its `SUM` over its `COUNT`).
     fn aggregate_value(&mut self, kind: Agg, value: Value, from_ref: bool, acc: &mut Acc) -> Result<(), Ev> {
+        if !from_ref && !self.spend_on(&value) {
+            return Err(err(CellError::Calc));
+        }
         let (Some(sum), Some(count)) = (gridcraft_functions::lookup("SUM"), gridcraft_functions::lookup("COUNT")) else {
             return Err(err(CellError::Name));
         };
-        let args = [Arg { value, from_ref }];
+        let args = [Arg { value, from_ref, blank_value: false }];
         if kind != Agg::Count {
             match gridcraft_functions::call(sum, &args, &mut FnCtx { ev: self, criteria: None, lambda: None }) {
                 Value::Number(n) => acc.sum += n,
