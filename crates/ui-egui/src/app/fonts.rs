@@ -17,6 +17,17 @@ impl SheetApp {
         self.fonts_seen = self.fonts_key();
     }
 
+    /// Marks the startup font set for `self.ui.language` as already installed in the context before
+    /// the first frame, avoiding a duplicate rebuild and skipped first paint in `start_font_setup`.
+    pub fn use_startup_fonts(&mut self) {
+        theme::need_scripts(theme::Scripts::of_language(self.ui.language));
+        let _ = theme::take_scripts_grown();
+        self.fonts_ready = true;
+        self.fonts_set = true;
+        self.fonts_rebind = false;
+        self.fonts_han = Some(theme::HanOrder::of(self.ui.language));
+    }
+
     /// The font names the open workbooks use: every style's font plus the theme's heading/body
     /// fonts. These are the families [`fonts`] binds an installed file for. Every workbook's, as
     /// each may be showing in a window of its own.

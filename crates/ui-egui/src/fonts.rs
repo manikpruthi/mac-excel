@@ -24,12 +24,20 @@ const MAX_FONT_FILE: u64 = 64 << 20;
 pub(crate) fn read_font(path: &std::path::Path) -> Option<Vec<u8>> {
     use std::io::Read as _;
     let file = std::fs::File::open(path).ok()?;
-    if file.metadata().ok()?.len() > MAX_FONT_FILE {
+    let len = file.metadata().ok()?.len();
+    if len > MAX_FONT_FILE {
         return None;
     }
-    let mut bytes = Vec::new();
+    let cap = usize::try_from(len).ok()?.saturating_add(1);
+    let mut bytes = Vec::with_capacity(cap);
     file.take(MAX_FONT_FILE + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() as u64 <= MAX_FONT_FILE).then_some(bytes)
+    if bytes.len() as u64 > MAX_FONT_FILE {
+        return None;
+    }
+    if bytes.capacity() - bytes.len() > 4096 {
+        bytes.shrink_to_fit();
+    }
+    Some(bytes)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -487,6 +495,21 @@ mod tests {
         assert!(bind_faces(&mut fonts, "No Such Font", &[]).is_empty());
         std::fs::File::create(&face.path).expect("sparse file").set_len(MAX_FONT_FILE + 1).expect("oversized file");
         assert!(read_font(&face.path).is_none(), "an oversized font is not read");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn read_font_preallocates_without_power_of_two_slack() {
+        let dir = std::env::temp_dir().join(format!("gridcraft-fonts-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        // Just above 128 KiB so Vec::new() growth would double to 256 KiB.
+        let path = dir.join("tight.ttf");
+        std::fs::write(&path, vec![0u8; 132_000]).expect("write");
+        let bytes = read_font(&path).expect("read");
+        assert_eq!(bytes.len(), 132_000);
+        assert!(bytes.capacity() - bytes.len() <= 4096, "capacity {} has excess slack", bytes.capacity());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

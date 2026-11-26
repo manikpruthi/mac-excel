@@ -550,4 +550,19 @@ mod lifecycle_tests {
             .is_some_and(|output| output.commands.iter().any(|c| matches!(c, egui::ViewportCommand::RequestPaintWhileHidden)));
         assert!(painted, "logic must ask for a real UI pass while a synthetic step is unapplied");
     }
+
+    #[test]
+    /// `use_startup_fonts` keeps frame 1 ready to paint without rebuilding fonts again.
+    fn startup_fonts_do_not_rebuild_on_the_first_pass() {
+        let ctx = egui::Context::default();
+        crate::framework::install_headless(&ctx);
+        ctx.set_fonts(theme::pinned_font_definitions());
+        let mut app = app();
+        app.use_startup_fonts();
+        let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+        assert!(app.fonts_ready && app.fonts_set && !app.fonts_rebind);
+        app.ui.language = i18n::Language::Ja;
+        let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+        assert!(!app.fonts_ready, "switching Han order still triggers a font rebuild");
+    }
 }

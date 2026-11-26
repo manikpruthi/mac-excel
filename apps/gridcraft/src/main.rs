@@ -560,6 +560,7 @@ fn main() -> eframe::Result<()> {
                 };
                 gridcraft_ui_egui::framework::install(&cc.egui_ctx)?;
                 SheetApp::setup_context_for_language(&cc.egui_ctx, app.ui.dark, app.ui.language);
+                app.use_startup_fonts();
                 if let Some(port) = control_port {
                     match control_server::start(port, control_token.clone(), cc.egui_ctx.clone()) {
                         Ok(rx) => app.control_rx = Some(rx),

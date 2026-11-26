@@ -326,9 +326,25 @@ fn match_from(p: &[Tok], t: &[char], whole: bool, budget: &mut u64) -> Option<us
     }
 }
 
+/// Zero-allocation ASCII case-insensitive substring search from char/byte offset `start`.
+fn ascii_find_ignore_case(pattern: &[u8], text: &[u8], start: usize) -> Option<usize> {
+    if pattern.is_empty() {
+        return (start <= text.len()).then_some(start);
+    }
+    if start >= text.len() || pattern.len() > text.len() - start {
+        return None;
+    }
+    let first = pattern[0];
+    let last = text.len() - pattern.len();
+    (start..=last).find(|&i| text[i].eq_ignore_ascii_case(&first) && text[i..i + pattern.len()].eq_ignore_ascii_case(pattern))
+}
+
 /// SEARCH-style find: the char index (0-based) of the first position at or after `start` where
 /// the wildcard pattern matches, case-insensitively.
 pub(crate) fn wildcard_find(pattern: &str, text: &str, start: usize) -> Option<usize> {
+    if pattern.is_ascii() && text.is_ascii() && !pattern.as_bytes().iter().any(|&b| matches!(b, b'*' | b'?' | b'~')) {
+        return ascii_find_ignore_case(pattern.as_bytes(), text.as_bytes(), start);
+    }
     let p = tokenize(pattern);
     let t = lower_chars(text);
     // A leading run of stars never matters for a prefix match (it consumes nothing), so
@@ -453,5 +469,11 @@ mod tests {
         assert!(wildcard_match("i*", "\u{130}stanbul"));
         assert!(has_wildcards("a*"));
         assert!(!has_wildcards("abc"));
+        // ASCII plain-text fast path preserves start offsets and case-insensitivity.
+        assert_eq!(wildcard_find("Api", "REST APIs / apis", 0), Some(5));
+        assert_eq!(wildcard_find("Api", "REST APIs / apis", 6), Some(12));
+        assert_eq!(wildcard_find("Api", "REST APIs", 7), None);
+        assert_eq!(wildcard_find("", "abc", 3), Some(3));
+        assert_eq!(wildcard_find("", "abc", 4), None);
     }
 }

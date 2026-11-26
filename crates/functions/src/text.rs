@@ -263,19 +263,33 @@ fn find_impl(a: &[Arg], wild: bool) -> R<Value> {
     let needle = text(a, 0)?;
     let hay = text(a, 1)?;
     let start = opt_num(a, 2, 1.0)?;
-    let hc = chars(&hay);
-    if (start.is_nan() || start < 1.0) || start > hc.len().max(1) as f64 {
+    if start.is_nan() || start < 1.0 {
         return Err(CellError::Value);
     }
-    let start = start as usize - 1;
-    if needle.is_empty() {
-        return num_val((start + 1) as f64);
-    }
-    let pos = if wild {
-        wildcard_find(&needle, &hay, start)
+    let pos = if hay.is_ascii() && needle.is_ascii() {
+        if start > hay.len().max(1) as f64 {
+            return Err(CellError::Value);
+        }
+        let start = start as usize - 1;
+        if needle.is_empty() {
+            return num_val((start + 1) as f64);
+        }
+        if wild { wildcard_find(&needle, &hay, start) } else { hay[start..].find(&*needle).map(|rel| start + rel) }
     } else {
-        let nc = chars(&needle);
-        (start..hc.len()).find(|&i| hc.get(i..i + nc.len()).is_some_and(|w| w == nc.as_slice()))
+        let hc = chars(&hay);
+        if start > hc.len().max(1) as f64 {
+            return Err(CellError::Value);
+        }
+        let start = start as usize - 1;
+        if needle.is_empty() {
+            return num_val((start + 1) as f64);
+        }
+        if wild {
+            wildcard_find(&needle, &hay, start)
+        } else {
+            let nc = chars(&needle);
+            (start..hc.len()).find(|&i| hc.get(i..i + nc.len()).is_some_and(|w| w == nc.as_slice()))
+        }
     };
     match pos {
         Some(p) => num_val((p + 1) as f64),

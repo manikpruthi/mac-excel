@@ -42,23 +42,25 @@ fn ui_fonts() -> UiFonts<'static> {
     UiFonts::new(&SCRIPTS).system_fonts(SystemFonts::Off)
 }
 
-fn install_with(ctx: &egui::Context, shell: ShellInfo, windows: Arc<dyn WindowSystem>) -> Result<(), String> {
+fn install_with(ctx: &egui::Context, shell: ShellInfo, windows: Arc<dyn WindowSystem>, with_fonts: bool) -> Result<(), String> {
     let spec = craft_ui::InstallSpec::new(shell, windows).app_id(APP_ID);
-    embed::install(ctx, spec, &ui_fonts()).map(drop).map_err(|error| format!("the UI runtime could not be installed: {error}"))
+    if with_fonts { embed::install(ctx, spec, &ui_fonts()).map(drop) } else { craft_ui::install(ctx, spec) }
+        .map_err(|error| format!("the UI runtime could not be installed: {error}"))
 }
 
 /// Installs the runtime on the desktop window's context, once, before the first pass. GridCraft draws its own title
 /// bar (and, where the desktop leaves the frame to the app, its own window buttons), so no frame decision is handed
-/// over and the runtime answers no hit test of the window.
+/// over and the runtime answers no hit test of the window. The caller installs the app's own font set immediately
+/// afterwards via [`SheetApp::setup_context_for_language`], so the framework's deflated fallback fonts are not inflated.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn install(ctx: &egui::Context) -> Result<(), String> {
     let shell = ShellInfo::default().backend(craft_host::target::Backend::from_env());
-    install_with(ctx, shell, Arc::new(craft_window::system::SystemWindows))
+    install_with(ctx, shell, Arc::new(craft_window::system::SystemWindows), false)
 }
 
 /// Installs the runtime on a context with no native window of its own: the browser build's canvas and test windows.
 pub fn install_headless(ctx: &egui::Context) {
-    if let Err(error) = install_with(ctx, ShellInfo::default(), Arc::new(craft_window::system::NoWindows)) {
+    if let Err(error) = install_with(ctx, ShellInfo::default(), Arc::new(craft_window::system::NoWindows), true) {
         log::warn!("{error}");
     }
 }
