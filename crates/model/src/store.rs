@@ -230,6 +230,11 @@ impl CellStore {
                 .flat_map(move |(row, cols)| cols.range(r.start.col..=r.end.col).map(move |(col, cell)| (CellRef::new(*row, *col), cell)))
         })
     }
+    /// Populated rows in ascending order, once per row.
+    pub fn populated_rows(&self) -> impl Iterator<Item = u32> + '_ {
+        self.bands.values().flat_map(|band| band.rows.keys().copied())
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (CellRef, &Cell)> + '_ {
         self.bands
             .values()

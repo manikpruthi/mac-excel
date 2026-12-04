@@ -116,9 +116,7 @@ fn fit_imported_rows(wb: &mut Workbook) {
     let mut left = crate::cmd::MERGE_FIT_WORK;
     for si in 0..wb.sheets.len() {
         let Some(sh) = wb.sheet(si) else { continue };
-        let mut rows: Vec<u32> = sh.cells.iter().map(|(c, _)| c.row).collect();
-        rows.sort_unstable();
-        rows.dedup();
+        let rows: Vec<u32> = sh.cells.populated_rows().collect();
         // One sweep over the sheet's merges for all of its rows, in ascending order.
         let mut sweep = crate::cmd::MergeSweep::new(left);
         for row in rows {

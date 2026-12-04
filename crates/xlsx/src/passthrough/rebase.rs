@@ -136,22 +136,18 @@ pub fn rebase_links(wb: &Workbook, to: &Path) -> Option<Workbook> {
     if from == to {
         return None;
     }
-    let mut parts = p.parts.clone();
-    let mut changed = false;
-    for r in parts.iter_mut().flat_map(|part| part.rels.iter_mut()) {
-        if r.external
-            && is_kind(r, &["externalLinkPath"])
-            && let Some(target) = rebase(&r.target, &from, &to)
-        {
-            r.target = target;
-            changed = true;
+    let mut changed = None;
+    for (pi, part) in p.parts.iter().enumerate() {
+        for (ri, r) in part.rels.iter().enumerate() {
+            if r.external && is_kind(r, &["externalLinkPath"]) && let Some(target) = rebase(&r.target, &from, &to) {
+                let kept = changed.get_or_insert_with(|| p.clone());
+                kept.parts[pi].rels[ri].target = target;
+            }
         }
     }
-    if !changed {
-        return None;
-    }
+    let kept = changed?;
     let mut out = wb.clone();
-    out.preserved = Some(Arc::new(Preserved { parts, ..p.clone() }));
+    out.preserved = Some(Arc::new(kept));
     Some(out)
 }
 
