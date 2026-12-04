@@ -9,6 +9,7 @@
 pub mod catalog;
 pub mod cf;
 pub mod chart_data;
+mod disk_revision;
 mod chart_svg;
 mod clip_html;
 pub mod cmd;
@@ -193,6 +194,7 @@ pub struct DocState {
     pub undo: Vec<HistoryEntry>,
     pub redo: Vec<HistoryEntry>,
     pub path: Option<String>,
+    pub(crate) disk_revision: Option<crate::disk_revision::DiskRevision>,
     pub saved: Arc<Workbook>,
     pub revision: u64,
     /// Identifies this open workbook for the rest of the session: it never changes while the
@@ -358,6 +360,7 @@ impl DocState {
             undo: vec![],
             redo: vec![],
             path,
+            disk_revision: None,
             revision: 1,
             uid: NEXT_UID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             title,

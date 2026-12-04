@@ -44,15 +44,20 @@ fn new_workbook(s: &mut Session, p: &Json) -> Result<Json> {
 }
 
 fn open(s: &mut Session, p: &Json) -> Result<Json> {
+    let mut revision = None;
     let (name, bytes) = if let Some(b) = str_param(p, "base64") {
         (str_param(p, "name").unwrap_or("Book.xlsx").to_string(), crate::io::base64_decode(b).ok_or_else(|| bad("file.open", "invalid base64"))?)
     } else if let Some(path) = str_param(p, "path") {
+        crate::io::check_disk_path(path)?;
+        revision = crate::disk_revision::DiskRevision::read(path.as_ref()).map_err(|e| bad("file.open", e.to_string()))?;
         // Already open? Switch to it.
-        if let Some(i) = s.documents().iter().position(|d| d.path.as_deref() == Some(path)) {
+        if let Some(i) = s.documents().iter().position(|d| d.path.as_deref() == Some(path) || d.path.as_ref().is_some_and(|other| same_file::is_same_file(other, path).unwrap_or(false))) {
             s.set_active(i);
             return Ok(json!({"index": i, "alreadyOpen": true}));
         }
-        (path.to_string(), crate::io::read_file(path)?)
+        let bytes = crate::io::read_file(path)?;
+        if revision != crate::disk_revision::DiskRevision::read(path.as_ref()).map_err(|e| bad("file.open", e.to_string()))? { return Err(bad("file.open", "File changed while opening. Please reopen it.")); }
+        (path.to_string(), bytes)
     } else {
         s.ui_requests.push(crate::UiRequest::Dialog("open".into(), json!({})));
         return ok();
@@ -90,6 +95,7 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
     }
     // Someone else may have made the file: its active content asks before it runs.
     let mut doc = DocState::new(wb, path, title, crate::Trust::FromFile);
+    doc.disk_revision = revision;
     if crate::io::FileKind::from_path(&name).is_none() && gridcraft_xlsx::sniff(&bytes) == gridcraft_xlsx::Format::Xlsx {
         doc.content_kind = Some(crate::io::FileKind::Xlsx);
     }
@@ -125,6 +131,12 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
     let d = s.doc_mut()?;
     // The document's own file keeps the format its content had when opened; any other path
     // goes by its extension. Relative paths to linked workbooks are rewritten for the new folder.
+    crate::io::check_disk_path(&path)?;
+    let baseline = crate::disk_revision::DiskRevision::read(path.as_ref()).map_err(|e| bad("file.save", e.to_string()))?;
+    let own = d.path.as_deref().is_some_and(|old| old == path || same_file::is_same_file(old, &path).unwrap_or(false));
+    if own && d.disk_revision.is_some() && d.disk_revision != baseline && !bool_param(p, "overwrite").unwrap_or(false) {
+        return Err(crate::EngineError::Confirm("The workbook changed on disk. Reload the disk file, save your edits as a copy, or replace the disk file?".into()));
+    }
     let kind = crate::io::FileKind::from_path(&path).or(d.content_kind.filter(|_| d.path.as_deref() == Some(path.as_str())));
     let rebased = crate::io::source_dir(&path).and_then(|f| gridcraft_xlsx::rebase_links(&d.wb, &f));
     let wb = rebased.as_ref().unwrap_or(&d.wb);
@@ -132,7 +144,8 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
         Some(kind) => crate::io::save_bytes_as(wb, &path, kind)?,
         None => crate::io::save_bytes(wb, &path)?,
     };
-    crate::io::write_file(&path, &bytes)?;
+    let written = crate::io::write_checked(&path, &bytes, baseline)?;
+    if own { d.disk_revision = Some(written.clone()); }
     // Only a field the user was not told about yet raises the notice: a known path is no proof,
     // since a Distinct Count added after an earlier save is still unreported.
     let distinct = distinct_count_fields(wb);
@@ -151,6 +164,7 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
         }
         d.saved = d.wb.clone();
         d.path = Some(path.clone());
+        d.disk_revision = Some(written);
     }
     if distinct_notice {
         s.ui_requests.push(crate::UiRequest::Message(DISTINCT_COUNT_NOTICE.into()));

@@ -1044,8 +1044,22 @@ pub fn read_file(path: &str) -> Result<Vec<u8>> {
     Err(EngineError::Other(format!("{path}: no file system in the browser")))
 }
 
+pub(crate) fn check_disk_path(path: &str) -> Result<()> { script_sandbox_check(path) }
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
+    script_sandbox_check(path)?;
+    let baseline = crate::disk_revision::DiskRevision::read(path.as_ref()).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    write_checked(path, bytes, baseline).map(|_| ())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn write_checked(path: &str, _: &[u8], _: Option<crate::disk_revision::DiskRevision>) -> Result<crate::disk_revision::DiskRevision> {
+    Err(EngineError::Other(format!("{path}: no file system in the browser")))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn write_checked(path: &str, bytes: &[u8], baseline: Option<crate::disk_revision::DiskRevision>) -> Result<crate::disk_revision::DiskRevision> {
     use std::io::Write;
     script_sandbox_check(path)?;
     // Write to a temporary file, then rename: a crash never leaves a half-written workbook.
@@ -1053,7 +1067,7 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
     // path (planted by another local user) makes the save fail instead of truncating the
     // link's target; and it inherits the destination's access restrictions, so saving a
     // private workbook doesn't widen who can read it.
-    let tmp = format!("{path}.sctmp");
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let prior_meta = std::fs::metadata(path).ok();
     let prior = prior_meta.as_ref().map(std::fs::Metadata::permissions);
     let mut opts = std::fs::OpenOptions::new();
@@ -1072,10 +1086,15 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o644);
     }
-    let mut f = opts.open(&tmp).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        EngineError::Other(format!("{path}: {e}"))
-    })?;
+    let (tmp, mut f) = loop {
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = std::path::Path::new(path).with_file_name(format!(".gridcraft-{}-{n}.tmp", std::process::id()));
+        match opts.open(&tmp) {
+            Ok(file) => break (tmp, file),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(EngineError::Other(format!("{path}: {e}"))),
+        }
+    };
     // The replacement belongs to the saving user's primary group: restore the old file's group and
     // then its mode. When the group can't be restored its access is dropped rather than handed to a
     // different group; failing to read that back is a failed save.
@@ -1104,6 +1123,25 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
         let _ = std::fs::remove_file(&tmp);
         EngineError::Other(format!("{path}: {e}"))
     })?;
+    let prepare = || -> std::io::Result<_> {
+        let written = crate::disk_revision::DiskRevision::from_metadata(&f.metadata()?)?;
+        let parent = tmp.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        #[cfg(unix)]
+        let lock = std::fs::File::open(parent)?;
+        #[cfg(unix)]
+        lock.lock()?;
+        if baseline != crate::disk_revision::DiskRevision::read(path.as_ref())? {
+            return Err(std::io::Error::other("The file changed during Save. Save a copy to keep your edits."));
+        }
+        Ok((written, {
+            #[cfg(unix)]
+            { lock }
+        }))
+    };
+    let (written, _lock) = prepare().map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        EngineError::Other(format!("{path}: {e}"))
+    })?;
     drop(f);
     std::fs::rename(&tmp, path).map_err(|e| {
         // A write or rename that fails (full disk, the workbook locked by another app) leaves
@@ -1120,7 +1158,7 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
             let _ = d.sync_all();
         }
     }
-    Ok(())
+    Ok(written)
 }
 
 /// True when a flush failed only because the file system cannot do it: on Unix ENOTTY (25, what
