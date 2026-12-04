@@ -1036,3 +1036,28 @@ fn the_merge_index_holds_a_bounded_number_of_cells() {
     sh.merges = vec![RangeRef::new(CellRef::new(0, 0), CellRef::new(1_000_000, 0))];
     assert!(merge_index(&sh, rect).is_none());
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn guarded_workbook_save_keeps_both_editors_changes() {
+    use serde_json::json;
+    let dir = std::env::temp_dir().join(format!("gridcraft-two-editors-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("book.xlsx");
+    let copy = dir.join("draft.xlsx");
+    let mut first = crate::Session::new();
+    first.new_workbook();
+    first.execute("file.saveAs", json!({"path":path})).unwrap();
+    let mut second = crate::Session::new();
+    second.execute("file.open", json!({"path":path})).unwrap();
+    first.execute("cell.set", json!({"cell":"A1","input":"First"})).unwrap();
+    first.execute("file.save", json!({})).unwrap();
+    let external = std::fs::read(&path).unwrap();
+    second.execute("cell.set", json!({"cell":"A1","input":"Second"})).unwrap();
+    assert!(matches!(second.execute("file.save", json!({})), Err(crate::EngineError::Confirm(_))));
+    assert!(second.doc().unwrap().is_dirty());
+    second.execute("file.saveAs", json!({"path":copy})).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), external);
+    assert!(copy.exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
