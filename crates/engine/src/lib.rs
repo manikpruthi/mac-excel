@@ -59,6 +59,8 @@ pub enum EngineError {
     NoDocument,
     #[error("{0}")]
     Other(String),
+    #[error("{0}")]
+    TemporarySave(String),
     /// The command would replace something; run it again with `overwrite: true` to go ahead.
     #[error("confirm: {0} (run again with `overwrite: true`)")]
     Confirm(String),

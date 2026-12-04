@@ -1044,6 +1044,15 @@ pub fn read_file(path: &str) -> Result<Vec<u8>> {
     Err(EngineError::Other(format!("{path}: no file system in the browser")))
 }
 
+fn save_error(path: &str, e: std::io::Error) -> EngineError {
+    use std::io::ErrorKind;
+    if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::ResourceBusy) {
+        EngineError::TemporarySave(format!("{path}: {e}"))
+    } else {
+        EngineError::Other(format!("{path}: {e}"))
+    }
+}
+
 pub(crate) fn check_disk_path(path: &str) -> Result<()> { script_sandbox_check(path) }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1068,7 +1077,11 @@ pub(crate) fn write_checked(path: &str, bytes: &[u8], baseline: Option<crate::di
     // link's target; and it inherits the destination's access restrictions, so saving a
     // private workbook doesn't widen who can read it.
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let prior_meta = std::fs::metadata(path).ok();
+    let prior_meta = match std::fs::metadata(path) {
+        Ok(meta) => Some(meta),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(save_error(path, e)),
+    };
     let prior = prior_meta.as_ref().map(std::fs::Metadata::permissions);
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
@@ -1092,7 +1105,7 @@ pub(crate) fn write_checked(path: &str, bytes: &[u8], baseline: Option<crate::di
         match opts.open(&tmp) {
             Ok(file) => break (tmp, file),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(EngineError::Other(format!("{path}: {e}"))),
+            Err(e) => return Err(save_error(path, e)),
         }
     };
     // The replacement belongs to the saving user's primary group: restore the old file's group and
@@ -1104,7 +1117,7 @@ pub(crate) fn write_checked(path: &str, bytes: &[u8], baseline: Option<crate::di
         let _ = std::os::unix::fs::fchown(&f, None, Some(m.gid()));
         let group_kept = f.metadata().map(|now| now.gid() == m.gid()).map_err(|e| {
             let _ = std::fs::remove_file(&tmp);
-            EngineError::Other(format!("{path}: {e}"))
+            save_error(path, e)
         })?;
         // Best effort: a file system that can't change modes keeps the owner-only one. Without the
         // group, the old owner and other bits are kept and the group, setuid and setgid bits dropped.
@@ -1114,6 +1127,26 @@ pub(crate) fn write_checked(path: &str, bytes: &[u8], baseline: Option<crate::di
     if let Some(p) = &prior {
         let _ = f.set_permissions(p.clone());
     }
+    #[cfg(target_os = "macos")]
+    if let Some(meta) = &prior_meta {
+        use std::os::unix::fs::MetadataExt;
+        let retain = || -> std::io::Result<()> {
+            let now = f.metadata()?;
+            if (meta.uid(), meta.gid(), meta.mode()) != (now.uid(), now.gid(), now.mode()) {
+                return Err(std::io::Error::other("Cannot preserve the existing owner, group and permissions"));
+            }
+            let acl = exacl::getfacl(path, None)?;
+            exacl::setfacl(&[&tmp], &acl, None)?;
+            if exacl::getfacl(&tmp, None)? != acl {
+                return Err(std::io::Error::other("Cannot preserve the existing access control list"));
+            }
+            Ok(())
+        };
+        retain().map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            save_error(path, e)
+        })?;
+    }
     // `sync_all` before the rename: without it a power loss right after the rename can leave
     // the new name pointing at an empty or truncated file while the old workbook is gone.
     // A file system that cannot flush at all (some network mounts; on Apple targets std asks
@@ -1121,7 +1154,7 @@ pub(crate) fn write_checked(path: &str, bytes: &[u8], baseline: Option<crate::di
     let synced = |f: &std::fs::File| f.sync_all().or_else(|e| if full_sync_unsupported(&e) { Ok(()) } else { Err(e) });
     f.write_all(bytes).and_then(|()| f.flush()).and_then(|()| synced(&f)).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        EngineError::Other(format!("{path}: {e}"))
+        save_error(path, e)
     })?;
     let prepare = || -> std::io::Result<_> {
         let written = crate::disk_revision::DiskRevision::from_metadata(&f.metadata()?)?;
@@ -1140,14 +1173,14 @@ pub(crate) fn write_checked(path: &str, bytes: &[u8], baseline: Option<crate::di
     };
     let (written, _lock) = prepare().map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        EngineError::Other(format!("{path}: {e}"))
+        save_error(path, e)
     })?;
     drop(f);
     std::fs::rename(&tmp, path).map_err(|e| {
         // A write or rename that fails (full disk, the workbook locked by another app) leaves
         // no temporary file beside the user's workbook.
         let _ = std::fs::remove_file(&tmp);
-        EngineError::Other(format!("{path}: {e}"))
+        save_error(path, e)
     })?;
     // Make the rename itself durable. Best effort: the workbook is already in place, so a
     // directory that can't be opened or synced (some file systems) is not a failed save.

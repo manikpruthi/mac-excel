@@ -51,7 +51,7 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
         crate::io::check_disk_path(path)?;
         revision = crate::disk_revision::DiskRevision::read(path.as_ref()).map_err(|e| bad("file.open", e.to_string()))?;
         // Already open? Switch to it.
-        if let Some(i) = s.documents().iter().position(|d| d.path.as_deref() == Some(path) || d.path.as_ref().is_some_and(|other| same_file::is_same_file(other, path).unwrap_or(false))) {
+        if !bool_param(p, "reloadFromDisk").unwrap_or(false) && let Some(i) = s.documents().iter().position(|d| d.path.as_deref() == Some(path) || d.path.as_ref().is_some_and(|other| same_file::is_same_file(other, path).unwrap_or(false))) {
             s.set_active(i);
             return Ok(json!({"index": i, "alreadyOpen": true}));
         }
@@ -116,6 +116,10 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
 }
 
 fn save(s: &mut Session, p: &Json) -> Result<Json> {
+    if str_param(p, "onConflict") == Some("copy") {
+        s.ui_requests.push(crate::UiRequest::Dialog("saveAs".into(), json!({})));
+        return ok();
+    }
     let path = match str_param(p, "path").map(str::to_string).or_else(|| s.active().and_then(|d| d.path.clone())) {
         Some(p) => p,
         None => {
@@ -123,6 +127,14 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
             return ok();
         }
     };
+    if str_param(p, "onConflict") == Some("reload") {
+        let old = s.doc()?.uid;
+        let result = open(s, &json!({"path": path, "reloadFromDisk": true}))?;
+        if let Some(index) = s.documents().iter().position(|doc| doc.uid == old) {
+            s.close_document(index);
+        }
+        return Ok(result);
+    }
     // A PDF is a print of the sheet (Page Setup applies), not a copy of the workbook: the
     // document keeps its file and its unsaved changes.
     if std::path::Path::new(&path).extension().and_then(std::ffi::OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {

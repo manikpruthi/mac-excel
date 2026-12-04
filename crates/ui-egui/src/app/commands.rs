@@ -7,6 +7,10 @@ impl SheetApp {
     /// Runs an engine command (or a UI command) and handles UI requests it makes.
     pub fn run(&mut self, id: &str, params: Json) -> Result<Json, String> {
         let r = self.run_command(id, params);
+        if matches!(id, "file.save" | "file.saveAs") && r.is_ok() && self.session.active().is_some_and(|d| !d.is_dirty())
+            && self.grid.autosave_failure.take().is_some() {
+            self.notice = None;
+        }
         // This copy leaves the system clipboard alone: note what it holds, so Paste can tell
         // that GridCraft's copy is newer while that text is still there.
         if matches!(id, "edit.copy" | "edit.cut") && r.is_ok() {

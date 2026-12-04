@@ -307,6 +307,7 @@ pub struct GridState {
     pub last_click: Option<(CellRef, f64)>,
     pub hover_cell: Option<CellRef>,
     pub last_autosave: f64,
+    pub autosave_failure: Option<(u64, u32, bool)>,
     pub last_border: String,
     pub last_fill: String,
     pub last_font_color: String,

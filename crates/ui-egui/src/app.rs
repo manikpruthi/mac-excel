@@ -479,12 +479,13 @@ mod lifecycle_tests {
     #[test]
     /// A hidden logic tick saves a dirty file-backed workbook once and clears its dirty state.
     fn a_logic_only_tick_autosaves_a_dirty_workbook_once() {
+        for name in ["autosave.xlsx", "autosave.XLSX", "autosave.XlSx"] {
         let ctx = egui::Context::default();
         let mut app = app();
         let dir = std::env::temp_dir().join(format!("gridcraft-logic-autosave-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("autosave.xlsx");
+        let path = dir.join(name);
         app.run("cell.set", serde_json::json!({"cell": "A1", "input": "42"})).unwrap();
         app.ui.autosave = true;
         app.session.active_mut().unwrap().path = Some(path.to_string_lossy().into_owned());
@@ -498,6 +499,8 @@ mod lifecycle_tests {
         assert_eq!(app.grid.last_autosave, saved_at, "the same change is not saved a second time");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
     }
 
     #[test]

@@ -139,7 +139,9 @@ pub fn ask(app: &mut SheetApp, title: &str, id: &str, params: &Json, e: &str) ->
     let (text, choices) = if let Some(q) = question_text(e, "approve: ") {
         (q, vec![("Run".to_string(), json!({"approve": true}))])
     } else if let Some(q) = question_text(e, "confirm: ") {
-        if id.starts_with("macro.") {
+        if matches!(id, "file.save" | "file.saveAs") {
+            (q, vec![("Save a Copy".into(), json!({"onConflict":"copy"})), ("Reload".into(), json!({"onConflict":"reload"})), ("Replace".into(), json!({"overwrite":true}))])
+        } else if id.starts_with("macro.") {
             // The engine's hint for programs ("run again with onConflict …") becomes the buttons.
             let what = q.split_once(" Overwrite them").map(|(a, _)| a).unwrap_or(&q).trim_end_matches(['.', ' ']);
             (
