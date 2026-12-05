@@ -504,6 +504,30 @@ mod lifecycle_tests {
     }
 
     #[test]
+    fn autosave_keeps_edits_and_warning_until_a_successful_copy() {
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let dir = std::env::temp_dir().join(format!("gridcraft-autosave-warning-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let unavailable = dir.join("missing").join("budget.xlsx");
+        app.run("cell.set", serde_json::json!({"cell":"A1", "input":"Quarter 1"})).unwrap();
+        app.session.active_mut().unwrap().path = Some(unavailable.to_string_lossy().into_owned());
+        let uid = app.session.active().unwrap().uid;
+        app.ui.autosave = true;
+        app.grid.last_autosave = monotonic_ms() - 3000.0;
+        let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+        assert!(app.session.active().unwrap().is_dirty());
+        assert!(app.autosave_failures[&uid].retry_at.is_none());
+        app.grid.last_autosave = monotonic_ms() - 3000.0;
+        let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+        assert_eq!(app.autosave_failures[&uid].attempts, 1);
+        app.run("file.saveAs", serde_json::json!({"path":dir.join("copy.xlsx")})).unwrap();
+        assert!(!app.autosave_failures.contains_key(&uid));
+        assert!(!app.session.active().unwrap().is_dirty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     /// The title is sent on the first tick and after a rename, but not on every unchanged frame.
     fn a_logic_only_tick_updates_the_title_once_per_change() {
         let ctx = egui::Context::default();
