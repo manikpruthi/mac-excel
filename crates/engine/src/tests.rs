@@ -6846,7 +6846,6 @@ fn window_swaps_share_the_workbook_and_save_records_the_latest_window_sheet() {
     s.execute_in(crate::Target::Window(second), "file.save", json!({"path": path})).unwrap();
     let mut t = Session::new();
     t.execute("file.open", json!({"path": path})).unwrap();
-    let _ = std::fs::remove_file(&path);
     assert_eq!(t.doc().unwrap().wb.active_sheet(), 1);
     s.activate_window(first);
     s.execute("file.save", json!({"path": path})).unwrap();
