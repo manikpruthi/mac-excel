@@ -1170,6 +1170,17 @@ pub(crate) fn write_checked(
         if baseline != crate::disk_revision::DiskRevision::read(path.as_ref())? {
             return Err(std::io::Error::other("The file changed during Save. Save a copy to keep your edits."));
         }
+        #[cfg(target_os = "macos")]
+        if prior_meta.is_some() {
+            use std::os::unix::fs::MetadataExt;
+            let source = std::fs::metadata(path)?;
+            let prepared = f.metadata()?;
+            if (source.uid(), source.gid(), source.mode()) != (prepared.uid(), prepared.gid(), prepared.mode())
+                || exacl::getfacl(path, None)? != exacl::getfacl(&tmp, None)?
+            {
+                return Err(std::io::Error::other("File permissions changed during Save. Save a copy to keep your edits."));
+            }
+        }
         Ok((written, {
             #[cfg(unix)]
             {
