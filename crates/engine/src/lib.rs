@@ -9,10 +9,10 @@
 pub mod catalog;
 pub mod cf;
 pub mod chart_data;
-mod disk_revision;
 mod chart_svg;
 mod clip_html;
 pub mod cmd;
+mod disk_revision;
 pub mod display;
 pub mod fill;
 pub mod io;

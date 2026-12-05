@@ -14,7 +14,12 @@ impl DiskRevision {
     pub(crate) fn from_metadata(meta: &Metadata) -> io::Result<Self> {
         #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
-        Ok(Self { modified: meta.modified()?, len: meta.len(), #[cfg(unix)] identity: (meta.dev(), meta.ino()) })
+        Ok(Self {
+            modified: meta.modified()?,
+            len: meta.len(),
+            #[cfg(unix)]
+            identity: (meta.dev(), meta.ino()),
+        })
     }
 
     pub(crate) fn read(path: &Path) -> io::Result<Option<Self>> {

@@ -51,12 +51,18 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
         crate::io::check_disk_path(path)?;
         revision = crate::disk_revision::DiskRevision::read(path.as_ref()).map_err(|e| bad("file.open", e.to_string()))?;
         // Already open? Switch to it.
-        if !bool_param(p, "reloadFromDisk").unwrap_or(false) && let Some(i) = s.documents().iter().position(|d| d.path.as_deref() == Some(path) || d.path.as_ref().is_some_and(|other| same_file::is_same_file(other, path).unwrap_or(false))) {
+        if !bool_param(p, "reloadFromDisk").unwrap_or(false)
+            && let Some(i) = s.documents().iter().position(|d| {
+                d.path.as_deref() == Some(path) || d.path.as_ref().is_some_and(|other| same_file::is_same_file(other, path).unwrap_or(false))
+            })
+        {
             s.set_active(i);
             return Ok(json!({"index": i, "alreadyOpen": true}));
         }
         let bytes = crate::io::read_file(path)?;
-        if revision != crate::disk_revision::DiskRevision::read(path.as_ref()).map_err(|e| bad("file.open", e.to_string()))? { return Err(bad("file.open", "File changed while opening. Please reopen it.")); }
+        if revision != crate::disk_revision::DiskRevision::read(path.as_ref()).map_err(|e| bad("file.open", e.to_string()))? {
+            return Err(bad("file.open", "File changed while opening. Please reopen it."));
+        }
         (path.to_string(), bytes)
     } else {
         s.ui_requests.push(crate::UiRequest::Dialog("open".into(), json!({})));
@@ -147,7 +153,9 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
     let baseline = crate::disk_revision::DiskRevision::read(path.as_ref()).map_err(|e| bad("file.save", e.to_string()))?;
     let own = d.path.as_deref().is_some_and(|old| old == path || same_file::is_same_file(old, &path).unwrap_or(false));
     if own && d.disk_revision.is_some() && d.disk_revision != baseline && !bool_param(p, "overwrite").unwrap_or(false) {
-        return Err(crate::EngineError::Confirm("The workbook changed on disk. Reload the disk file, save your edits as a copy, or replace the disk file?".into()));
+        return Err(crate::EngineError::Confirm(
+            "The workbook changed on disk. Reload the disk file, save your edits as a copy, or replace the disk file?".into(),
+        ));
     }
     let kind = crate::io::FileKind::from_path(&path).or(d.content_kind.filter(|_| d.path.as_deref() == Some(path.as_str())));
     let rebased = crate::io::source_dir(&path).and_then(|f| gridcraft_xlsx::rebase_links(&d.wb, &f));
@@ -157,7 +165,9 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
         None => crate::io::save_bytes(wb, &path)?,
     };
     let written = crate::io::write_checked(&path, &bytes, baseline)?;
-    if own { d.disk_revision = Some(written.clone()); }
+    if own {
+        d.disk_revision = Some(written.clone());
+    }
     // Only a field the user was not told about yet raises the notice: a known path is no proof,
     // since a Distinct Count added after an earlier save is still unreported.
     let distinct = distinct_count_fields(wb);

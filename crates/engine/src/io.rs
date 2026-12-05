@@ -1051,7 +1051,9 @@ fn save_error(path: &str, e: std::io::Error) -> EngineError {
     }
 }
 
-pub(crate) fn check_disk_path(path: &str) -> Result<()> { script_sandbox_check(path) }
+pub(crate) fn check_disk_path(path: &str) -> Result<()> {
+    script_sandbox_check(path)
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
@@ -1066,7 +1068,11 @@ pub(crate) fn write_checked(path: &str, _: &[u8], _: Option<crate::disk_revision
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn write_checked(path: &str, bytes: &[u8], baseline: Option<crate::disk_revision::DiskRevision>) -> Result<crate::disk_revision::DiskRevision> {
+pub(crate) fn write_checked(
+    path: &str,
+    bytes: &[u8],
+    baseline: Option<crate::disk_revision::DiskRevision>,
+) -> Result<crate::disk_revision::DiskRevision> {
     use std::io::Write;
     script_sandbox_check(path)?;
     // Write to a temporary file, then rename: a crash never leaves a half-written workbook.
@@ -1166,7 +1172,9 @@ pub(crate) fn write_checked(path: &str, bytes: &[u8], baseline: Option<crate::di
         }
         Ok((written, {
             #[cfg(unix)]
-            { lock }
+            {
+                lock
+            }
         }))
     };
     let (written, _lock) = prepare().map_err(|e| {

@@ -139,7 +139,10 @@ pub fn rebase_links(wb: &Workbook, to: &Path) -> Option<Workbook> {
     let mut changed = None;
     for (pi, part) in p.parts.iter().enumerate() {
         for (ri, r) in part.rels.iter().enumerate() {
-            if r.external && is_kind(r, &["externalLinkPath"]) && let Some(target) = rebase(&r.target, &from, &to) {
+            if r.external
+                && is_kind(r, &["externalLinkPath"])
+                && let Some(target) = rebase(&r.target, &from, &to)
+            {
                 let kept = changed.get_or_insert_with(|| p.clone());
                 kept.parts[pi].rels[ri].target = target;
             }

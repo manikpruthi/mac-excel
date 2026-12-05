@@ -231,7 +231,14 @@ pub struct Perf {
     last: f64,
 }
 
+struct AutoSaveFailure {
+    message: String,
+    attempts: u32,
+    retry_at: Option<f64>,
+}
+
 pub struct SheetApp {
+    autosave_failures: std::collections::HashMap<u64, AutoSaveFailure>,
     pub session: Session,
     pub ui: UiState,
     /// The window chrome to draw (see [`Chrome`]).
