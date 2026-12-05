@@ -1061,3 +1061,20 @@ fn guarded_workbook_save_keeps_both_editors_changes() {
     assert!(copy.exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn save_retains_macos_file_acl() {
+    let dir = std::env::temp_dir().join(format!("gridcraft-acl-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("book.xlsx");
+    write_file(path.to_str().unwrap(), b"first").unwrap();
+    let entry = exacl::AclEntry::allow_group("staff", exacl::Perm::READ, None);
+    exacl::setfacl(&[&path], &[entry], None).unwrap();
+    let before = exacl::getfacl(&path, None).unwrap();
+    assert!(!before.is_empty());
+    write_file(path.to_str().unwrap(), b"second").unwrap();
+    assert_eq!(exacl::getfacl(&path, None).unwrap(), before);
+    assert_eq!(std::fs::read(&path).unwrap(), b"second");
+    std::fs::remove_dir_all(dir).unwrap();
+}
