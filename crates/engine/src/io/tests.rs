@@ -21,19 +21,13 @@ fn copied(wb: &Workbook, range: &str) -> String {
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(unix)]
 #[test]
-fn save_fails_upfront_when_the_temp_name_is_taken() {
-    // Another local user who can write the directory must not be able to point the
-    // save's predictable temporary name at their own file: creation is exclusive.
-    let dir = std::env::temp_dir().join(format!("gridcraft-fs-safety-temp-name-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn save_leaves_unrelated_siblings_alone() {
+    let dir = std::env::temp_dir().join(format!("gridcraft-owned-temp-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let victim = dir.join("victim.txt");
-    std::fs::write(&victim, b"original").unwrap();
-    let dest = dir.join("book.xlsx");
-    std::os::unix::fs::symlink(&victim, dir.join("book.xlsx.sctmp")).unwrap();
-    let err = write_file(dest.to_str().unwrap(), b"new").unwrap_err();
-    assert_eq!(std::fs::read(&victim).unwrap(), b"original");
-    assert!(!dir.join("book.xlsx").exists(), "{err}");
+    let sibling = dir.join("book.xlsx.sctmp");
+    std::fs::write(&sibling, b"keep").unwrap();
+    write_file(dir.join("book.xlsx").to_str().unwrap(), b"new").unwrap();
+    assert_eq!(std::fs::read(sibling).unwrap(), b"keep");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1041,4 +1035,46 @@ fn the_merge_index_holds_a_bounded_number_of_cells() {
     assert_eq!(merge_index(&sh, rect).map(|m| m.len()), Some(1_000_000));
     sh.merges = vec![RangeRef::new(CellRef::new(0, 0), CellRef::new(1_000_000, 0))];
     assert!(merge_index(&sh, rect).is_none());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn guarded_workbook_save_keeps_both_editors_changes() {
+    use serde_json::json;
+    let dir = std::env::temp_dir().join(format!("gridcraft-two-editors-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("book.xlsx");
+    let copy = dir.join("draft.xlsx");
+    let mut first = crate::Session::new();
+    first.new_workbook();
+    first.execute("file.saveAs", json!({"path":path})).unwrap();
+    let mut second = crate::Session::new();
+    second.execute("file.open", json!({"path":path})).unwrap();
+    first.execute("cell.set", json!({"cell":"A1","input":"First"})).unwrap();
+    first.execute("file.save", json!({})).unwrap();
+    let external = std::fs::read(&path).unwrap();
+    second.execute("cell.set", json!({"cell":"A1","input":"Second"})).unwrap();
+    assert!(matches!(second.execute("file.save", json!({})), Err(crate::EngineError::Confirm(_))));
+    assert!(second.doc().unwrap().is_dirty());
+    second.execute("file.saveAs", json!({"path":copy})).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), external);
+    assert!(copy.exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn save_retains_macos_file_acl() {
+    let dir = std::env::temp_dir().join(format!("gridcraft-acl-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("book.xlsx");
+    write_file(path.to_str().unwrap(), b"first").unwrap();
+    let entry = exacl::AclEntry::allow_group("staff", exacl::Perm::READ, None);
+    exacl::setfacl(&[&path], &[entry], None).unwrap();
+    let before = exacl::getfacl(&path, None).unwrap();
+    assert!(!before.is_empty());
+    write_file(path.to_str().unwrap(), b"second").unwrap();
+    assert_eq!(exacl::getfacl(&path, None).unwrap(), before);
+    assert_eq!(std::fs::read(&path).unwrap(), b"second");
+    std::fs::remove_dir_all(dir).unwrap();
 }

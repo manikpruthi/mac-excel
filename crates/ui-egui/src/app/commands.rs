@@ -7,6 +7,12 @@ impl SheetApp {
     /// Runs an engine command (or a UI command) and handles UI requests it makes.
     pub fn run(&mut self, id: &str, params: Json) -> Result<Json, String> {
         let r = self.run_command(id, params);
+        if matches!(id, "file.save" | "file.saveAs")
+            && r.is_ok()
+            && let Some(d) = self.session.active().filter(|d| !d.is_dirty())
+        {
+            self.autosave_failures.remove(&d.uid);
+        }
         // This copy leaves the system clipboard alone: note what it holds, so Paste can tell
         // that GridCraft's copy is newer while that text is still there.
         if matches!(id, "edit.copy" | "edit.cut") && r.is_ok() {
@@ -142,6 +148,14 @@ impl SheetApp {
             self.ui.ribbon_tab = "View".into();
             self.ui.ribbon_collapsed = false;
             self.open_switch_windows = true;
+            return;
+        }
+        if matches!(id, "file.save" | "file.saveAs") {
+            if let Err(e) = self.run(id, params.clone())
+                && !crate::macro_ui::ask(self, "Save Workbook", id, &params, &e)
+            {
+                self.alert(e);
+            }
             return;
         }
         match self.run(id, params) {

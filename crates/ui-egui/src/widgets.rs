@@ -637,7 +637,12 @@ pub fn toast(app: &mut SheetApp, ctx: &egui::Context) {
 /// The info bar under the ribbon (Excel's message-bar slot). Shows an open-time notice with an
 /// optional action button and a dismiss ✕. Returns nothing; dismissing clears `app.notice`.
 pub fn notice_bar(app: &mut SheetApp, ui: &mut Ui) {
-    let Some(notice) = app.notice.clone() else { return };
+    let failure = app.session.active().and_then(|doc| app.autosave_failures.get(&doc.uid));
+    let persistent = failure.is_some();
+    let notice = failure
+        .map(|failure| crate::Notice { text: failure.message.clone(), kind: crate::NoticeKind::Warning, action: None })
+        .or_else(|| app.notice.clone());
+    let Some(notice) = notice else { return };
     let t = Tokens::get(ui.ctx());
     let (bg, border) = match notice.kind {
         crate::NoticeKind::Warning => (t.notice_warn_bg, t.notice_warn_border),
@@ -663,7 +668,7 @@ pub fn notice_bar(app: &mut SheetApp, ui: &mut Ui) {
             ui.add_space(6.0);
             ui.label(egui::RichText::new(&notice.text).font(theme::ui_font(12.5)).color(t.text));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(ui, Icon::Close, t.text_dim, "Dismiss", vec2(20.0, 20.0)).clicked() {
+                if !persistent && icon_button(ui, Icon::Close, t.text_dim, "Dismiss", vec2(20.0, 20.0)).clicked() {
                     dismiss = true;
                 }
                 if let Some((label, dialog)) = &notice.action

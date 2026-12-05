@@ -12,6 +12,7 @@ pub mod chart_data;
 mod chart_svg;
 mod clip_html;
 pub mod cmd;
+mod disk_revision;
 pub mod display;
 pub mod fill;
 pub mod io;
@@ -58,6 +59,8 @@ pub enum EngineError {
     NoDocument,
     #[error("{0}")]
     Other(String),
+    #[error("{0}")]
+    TemporarySave(String),
     /// The command would replace something; run it again with `overwrite: true` to go ahead.
     #[error("confirm: {0} (run again with `overwrite: true`)")]
     Confirm(String),
@@ -193,6 +196,7 @@ pub struct DocState {
     pub undo: Vec<HistoryEntry>,
     pub redo: Vec<HistoryEntry>,
     pub path: Option<String>,
+    pub(crate) disk_revision: Option<crate::disk_revision::DiskRevision>,
     pub saved: Arc<Workbook>,
     pub revision: u64,
     /// Identifies this open workbook for the rest of the session: it never changes while the
@@ -358,6 +362,7 @@ impl DocState {
             undo: vec![],
             redo: vec![],
             path,
+            disk_revision: None,
             revision: 1,
             uid: NEXT_UID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             title,

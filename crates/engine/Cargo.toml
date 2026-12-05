@@ -9,6 +9,7 @@ description = "GridCraft engine: sessions, commands, history, clipboard, fill, s
 workspace = true
 
 [dependencies]
+same-file = "1"
 gridcraft-core = { workspace = true }
 gridcraft-numfmt = { workspace = true }
 gridcraft-formula = { workspace = true }
@@ -33,3 +34,6 @@ unicode-segmentation = "=1.13.3"
 gridcraft-xlsx = { workspace = true, features = ["test-support"] }
 gridcraft-model = { workspace = true, features = ["test-support"] }
 zip = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+exacl = "0.13"

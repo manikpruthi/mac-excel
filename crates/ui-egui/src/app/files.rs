@@ -105,14 +105,49 @@ impl SheetApp {
     /// `logic` so a hidden or logic-only frame still saves; the monotonic timestamp check keeps a
     /// forced hidden UI pass from saving the same change twice.
     pub(super) fn autosave(&mut self, ctx: &egui::Context) {
-        let dirty_xlsx = self.session.active().is_some_and(|d| d.is_dirty() && d.path.as_deref().is_some_and(|p| p.ends_with(".xlsx")));
+        let dirty_xlsx = self.session.active().is_some_and(|d| {
+            d.is_dirty()
+                && d.path.as_deref().is_some_and(|p| gridcraft_engine::io::FileKind::from_path(p) == Some(gridcraft_engine::io::FileKind::Xlsx))
+        });
         let now = crate::monotonic_ms();
+        let uid = self.session.active().map_or(0, |d| d.uid);
+        self.autosave_failures.retain(|id, _| self.session.documents().iter().any(|d| d.uid == *id && d.is_dirty()));
+        let failure = self.autosave_failures.get(&uid);
+        if let Some(failure) = failure {
+            let Some(retry_at) = failure.retry_at else { return };
+            if now < retry_at {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64((retry_at - now) / 1000.0));
+                return;
+            }
+        }
+        let attempts = failure.map_or(0, |f| f.attempts);
         let autosave_due =
             self.ui.autosave && self.editor.is_none() && self.text_box_editor.is_none() && now - self.grid.last_autosave > 2000.0 && dirty_xlsx;
         if autosave_due {
             self.grid.last_autosave = now;
             self.store_view_state();
-            let _ = self.session.run("file.save", json!({}));
+            match self.session.execute("file.save", json!({})) {
+                Ok(_) => {
+                    self.autosave_failures.remove(&uid);
+                }
+                Err(e) => {
+                    let retry = matches!(e, gridcraft_engine::EngineError::TemporarySave(_));
+                    let attempts = attempts.saturating_add(1);
+                    let delay = 2000.0 * f64::from(1u32 << attempts.min(5));
+                    self.autosave_failures.insert(
+                        uid,
+                        crate::AutoSaveFailure {
+                            attempts,
+                            retry_at: retry.then_some(now + delay),
+                            message: format!("AutoSave failed. Your edits are still open. {e}"),
+                        },
+                    );
+                    crate::macro_ui::ask(self, "AutoSave", "file.save", &json!({}), &e.to_string());
+                    if retry {
+                        ctx.request_repaint_after(std::time::Duration::from_secs(2));
+                    }
+                }
+            }
         } else if self.ui.autosave && dirty_xlsx {
             // Keep checking even when no input arrives while the window is hidden.
             ctx.request_repaint_after(std::time::Duration::from_secs(2));

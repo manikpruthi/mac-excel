@@ -38,6 +38,7 @@ impl SheetApp {
             message: None,
             toast: None,
             notice: None,
+            autosave_failures: Default::default(),
             services,
             printing: Default::default(),
             print_feedback_seen: None,
@@ -479,25 +480,51 @@ mod lifecycle_tests {
     #[test]
     /// A hidden logic tick saves a dirty file-backed workbook once and clears its dirty state.
     fn a_logic_only_tick_autosaves_a_dirty_workbook_once() {
+        for name in ["autosave.xlsx", "autosave.XLSX", "autosave.XlSx"] {
+            let ctx = egui::Context::default();
+            let mut app = app();
+            let dir = std::env::temp_dir().join(format!("gridcraft-logic-autosave-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join(name);
+            app.run("cell.set", serde_json::json!({"cell": "A1", "input": "42"})).unwrap();
+            app.ui.autosave = true;
+            app.session.active_mut().unwrap().path = Some(path.to_string_lossy().into_owned());
+            app.grid.last_autosave = monotonic_ms() - 3000.0;
+
+            let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+            assert!(path.exists(), "a hidden logic-only tick saves a dirty workbook with a file");
+            assert!(!app.session.active().unwrap().is_dirty(), "the save clears the dirty state");
+            let saved_at = app.grid.last_autosave;
+            let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
+            assert_eq!(app.grid.last_autosave, saved_at, "the same change is not saved a second time");
+
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn autosave_keeps_edits_and_warning_until_a_successful_copy() {
         let ctx = egui::Context::default();
         let mut app = app();
-        let dir = std::env::temp_dir().join(format!("gridcraft-logic-autosave-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = std::env::temp_dir().join(format!("gridcraft-autosave-warning-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("autosave.xlsx");
-        app.run("cell.set", serde_json::json!({"cell": "A1", "input": "42"})).unwrap();
+        let unavailable = dir.join("missing").join("budget.xlsx");
+        app.run("cell.set", serde_json::json!({"cell":"A1", "input":"Quarter 1"})).unwrap();
+        app.session.active_mut().unwrap().path = Some(unavailable.to_string_lossy().into_owned());
+        let uid = app.session.active().unwrap().uid;
         app.ui.autosave = true;
-        app.session.active_mut().unwrap().path = Some(path.to_string_lossy().into_owned());
         app.grid.last_autosave = monotonic_ms() - 3000.0;
-
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
-        assert!(path.exists(), "a hidden logic-only tick saves a dirty workbook with a file");
-        assert!(!app.session.active().unwrap().is_dirty(), "the save clears the dirty state");
-        let saved_at = app.grid.last_autosave;
+        assert!(app.session.active().unwrap().is_dirty());
+        assert!(app.autosave_failures[&uid].retry_at.is_none());
+        app.grid.last_autosave = monotonic_ms() - 3000.0;
         let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| app.logic(ctx));
-        assert_eq!(app.grid.last_autosave, saved_at, "the same change is not saved a second time");
-
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(app.autosave_failures[&uid].attempts, 1);
+        app.run("file.saveAs", serde_json::json!({"path":dir.join("copy.xlsx")})).unwrap();
+        assert!(!app.autosave_failures.contains_key(&uid));
+        assert!(!app.session.active().unwrap().is_dirty());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
