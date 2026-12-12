@@ -6,7 +6,7 @@ Open [Mac Excel arm64 build](https://github.com/manikpruthi/mac-excel/actions/wo
 in GitHub Actions, select **Run workflow** on `main`, and open the resulting run. The CLI equivalent
 is `gh workflow run mac-excel-build.yml --ref main` with repository Actions write access.
 
-The workflow runs `cargo xtask ci` on `ubuntu-24.04`. After it passes, `macos-15` runs the AppKit
+The workflow runs `cargo xtask ci` on `ubuntu-24.04`. In parallel, `macos-15` runs the AppKit
 menu, file ACL and sandbox tests natively, builds the arm64 release, and verifies the app and CLI architecture
 and signatures. Both jobs use the pinned Rust and craft-fonts inputs. The macOS job uses Xcode 16.4,
 limits Cargo to two jobs, and reuses its release build outputs for the native checks and packaging.
