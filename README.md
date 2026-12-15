@@ -50,39 +50,11 @@ See [Differences from GridCraft](#differences-from-gridcraft).
 
 ## Install
 
-### GitHub Actions build
+**GitHub Actions only.** Run compilation, build-producing checks and tests, and packaging through the manually dispatched [Mac Excel arm64 build](https://github.com/manikpruthi/mac-excel/actions/workflows/mac-excel-build.yml) workflow. Releases target Apple Silicon only.
 
-In GitHub, open **Actions → Mac Excel arm64 build → Run workflow**. Open the successful run and
-download `MacExcel-<version>-macos-arm64` under **Artifacts** within seven days. Extract the app
-ZIP inside the download, then move **Mac Excel** to **Applications**. The app is ad-hoc signed.
+Do not run Cargo builds, tests, checks, Clippy, or `cargo xtask ci`, `./build.sh`, or `./package.sh` on the Mini or MacBook. Do not fall back to a local build if CI is unavailable or fails. Ask before making any local-build exception. Local smoke testing means installing and opening the downloaded CI artifact, not compiling it.
 
-The workflow runs `cargo xtask ci` on Linux, then runs native AppKit, file ACL and sandbox checks and builds
-the arm64 app on macOS. The workflow runs only by manual dispatch.
-
-### Build from source
-
-```bash
-./build.sh            # debug build → ~/Library/Caches/MacExcelBuild/Mac Excel.app
-```
-
-```bash
-./build.sh release    # optimised arm64 build, same location
-```
-
-```bash
-./package.sh          # release build + release/MacExcel-<version>.dmg (with an Applications link)
-```
-
-The headless CLI is written next to the app as `~/Library/Caches/MacExcelBuild/mac-excel-cli`.
-
-For development, the Cargo workspace runs directly:
-
-```bash
-cargo run --release -p gridcraft -- --sample sales
-```
-
-To reproduce the checks locally with the pinned fonts, follow [the build and release guide](docs/releasing.md).
-Use an Apple Silicon Mac for interactive smoke testing and to build and open the local DMG.
+On GitHub, open **Actions → Mac Excel arm64 build → Run workflow** for the intended ref. Open the successful run and download `MacExcel-<version>-macos-arm64` under **Artifacts** within seven days. Extract the inner app ZIP and move the app to Applications. The app is ad-hoc signed and not notarized. See [the build and release guide](docs/releasing.md) for validation and installation.
 
 The [Active Cell icon](assets/app-icon/mac-excel.svg) is original vector artwork used in the Dock
 and Finder.

@@ -1,5 +1,9 @@
 # Building and releasing Mac Excel
 
+**GitHub Actions only.** Run compilation, build-producing checks and tests, and packaging through the manually dispatched [Mac Excel arm64 build](https://github.com/manikpruthi/mac-excel/actions/workflows/mac-excel-build.yml) workflow. Releases target Apple Silicon only.
+
+Do not run Cargo builds, tests, checks, Clippy, or `cargo xtask ci`, `./build.sh`, or `./package.sh` on the Mini or MacBook. Do not fall back to a local build if CI is unavailable or fails. Ask before making any local-build exception. Local smoke testing means installing and opening the downloaded CI artifact, not compiling it.
+
 ## Manual GitHub Actions build
 
 Open [Mac Excel arm64 build](https://github.com/manikpruthi/mac-excel/actions/workflows/mac-excel-build.yml)
@@ -15,28 +19,6 @@ Download `MacExcel-<version>-macos-arm64` from **Artifacts** on the successful r
 app ZIP inside the download to extract `Mac Excel.app`. The ad-hoc signed app requires local
 Gatekeeper approval when macOS prompts. The artifact expires after seven days.
 
-## Local validation and DMG
+## Verify the downloaded app
 
-For the workspace checks, install Rust via `rustup` and use the pinned toolchain and fonts:
-
-```bash
-rustup component add rustfmt clippy
-rustup target add wasm32-unknown-unknown
-export CRAFT_FONTS_DIR="$(mktemp -d)"
-bash packaging/ci-fonts.sh "$CRAFT_FONTS_DIR"
-export CRAFT_FONTS_REQUIRED=1
-cargo xtask ci
-```
-
-For a local release build, continue on an Apple Silicon Mac with Xcode Command Line Tools:
-
-1. Use `cargo xtask version set <version>` when bumping the release version. The source of truth is
-   `[workspace.package] version` in `Cargo.toml`.
-2. Run `./package.sh` to build the ad-hoc signed arm64 app and write `release/MacExcel-<version>.dmg`
-   with an Applications link.
-3. Open the DMG, install the app, and smoke-test it interactively, including first launch and opening
-   and saving a workbook.
-4. Publishing a GitHub Release is a separate manual action after local verification.
-
-The other platform packaging scripts, including the GridCraft-branded macOS scripts under
-`packaging/macos/`, are inherited from upstream.
+Install and open the CI artifact on Apple Silicon for any manual UI checks. A failed run must be fixed and rerun on GitHub; it does not authorize a local build. Publishing a GitHub Release is a separate manual action.
