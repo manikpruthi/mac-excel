@@ -29,13 +29,16 @@ leaf_sha1="$(openssl x509 -in "$scratch/cert.pem" -noout -fingerprint -sha1 | cu
 openssl x509 -in "$scratch/cert.pem" -noout -checkend 0 >/dev/null
 keychain_password="$(openssl rand -hex 32)"
 security create-keychain -p "$keychain_password" "$keychain"
+security list-keychains -d user -s "$keychain"
 security set-keychain-settings -lut 3600 "$keychain"
 security unlock-keychain -p "$keychain_password" "$keychain"
 security import "$scratch/sign.p12" -P "$MAC_SIGN_PASSWORD" \
-    -f pkcs12 -k "$keychain" -T /usr/bin/codesign >/dev/null
+    -k "$keychain" -T /usr/bin/codesign >/dev/null
 unset MAC_SIGN_P12 MAC_SIGN_PASSWORD
 rm -f "$scratch/sign.p12"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+security find-identity -p codesigning "$keychain" | grep -F "$leaf_sha1"
+security find-certificate -p "$keychain" | openssl x509 -outform DER | shasum -a 256 | grep '^5f1e7b06c8837493ee66437c5dcba0b5daa6290f027fa93e85825b75fdd72f95 '
 unset keychain_password
 dr="identifier \"$id\" and certificate leaf = H\"$leaf_sha1\""
 codesign --force --sign "$leaf_sha1" --keychain "$keychain" --timestamp=none \
