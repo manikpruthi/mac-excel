@@ -50,6 +50,6 @@ dmg="${3:?output disk image required}"
 volume="${4:?disk image volume name required}"
 df -h "$scratch"
 du -sh "$(dirname "$app")"
-diskutil image create from --format UDZO --volumeName "$volume" "$(dirname "$app")" "$dmg" >/dev/null
+diskutil image create from --format UDZO "$(dirname "$app")" "$dmg" >/dev/null
 codesign --force --timestamp=none --keychain "$keychain" --sign "$leaf_sha1" "$dmg"
 codesign --verify --strict -R "=certificate leaf = H\"$leaf_sha1\"" "$dmg"
