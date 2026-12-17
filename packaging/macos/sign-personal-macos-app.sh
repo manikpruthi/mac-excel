@@ -50,6 +50,10 @@ dmg="${3:?output disk image required}"
 volume="${4:?disk image volume name required}"
 df -h "$scratch"
 du -sh "$(dirname "$app")"
-diskutil image create from --format UDZO "$(dirname "$app")" "$dmg" >/dev/null
+# Allow room for filesystem metadata even when source-size estimation is too small.
+stage="$(dirname "$app")"
+stage_kib="$(du -sk "$stage" | cut -f1)"
+image_mib="$(( (stage_kib + 1023) / 1024 + 128 ))"
+hdiutil create -srcfolder "$stage" -size "${image_mib}m" -fs HFS+ -format UDZO -volname "$volume" "$dmg" >/dev/null
 codesign --force --timestamp=none --keychain "$keychain" --sign "$leaf_sha1" "$dmg"
 codesign --verify --strict -R "=certificate leaf = H\"$leaf_sha1\"" "$dmg"
