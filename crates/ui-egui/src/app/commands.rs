@@ -120,6 +120,21 @@ impl SheetApp {
                 None => self.notice = Some(Notice { text: scan.into(), kind: NoticeKind::Warning, action: None }),
             }
         }
+        // Formatting that is kept but not drawn would otherwise look like it did nothing.
+        if id == "home.formatCells"
+            && let Ok(r) = &r
+            && let Some(warning) = r.get("warnings").and_then(|w| w.get(0)).and_then(Json::as_str)
+        {
+            let text = self.ui.language.tr(warning).to_string();
+            match self.notice.as_mut() {
+                Some(n) if n.text.contains(&text) => {}
+                Some(n) => {
+                    n.text = format!("{} {text}", n.text);
+                    n.kind = NoticeKind::Warning;
+                }
+                None => self.notice = Some(Notice { text, kind: NoticeKind::Warning, action: None }),
+            }
+        }
         r
     }
 
@@ -136,6 +151,15 @@ impl SheetApp {
         // Programmatic callers use `run` and keep getting the PDF bytes back.
         if id == "file.exportPdf" && self.services.pick_save.is_some() && params.get("path").and_then(Json::as_str).is_none_or(str::is_empty) {
             return self.export_pdf_with_picker(params);
+        }
+        // Menu-style AutoSum on one cell proposes its formula in the editor with the range
+        // pointed and selected, so a click, drag, arrow key or typing replaces it, as in Excel.
+        // Programmatic callers use `run` and get the total entered.
+        if id == "formulas.autoSum"
+            && params.get("range").and_then(Json::as_str).is_none()
+            && self.session.active().is_some_and(|d| d.selection.current().is_single())
+        {
+            return self.auto_sum_in_editor(params);
         }
         // Recommended Charts with no chart type named (ribbon button, keytip, command search) asks
         // which chart to insert; programmatic callers of `run` still get the first recommendation.
@@ -163,6 +187,24 @@ impl SheetApp {
             Err(e) if self.message.as_ref().is_some_and(|(_, m)| *m == e) => {}
             Err(e) => self.alert(e),
             Ok(_) => {}
+        }
+    }
+
+    /// Runs AutoSum on the active cell without entering it (`enter: false`) and points the
+    /// proposed range in the editor that opens.
+    fn auto_sum_in_editor(&mut self, params: Json) {
+        let mut params = if params.is_object() { params } else { json!({}) };
+        if let Some(map) = params.as_object_mut() {
+            map.insert("enter".into(), Json::Bool(false));
+        }
+        if let Err(e) = self.run("formulas.autoSum", params) {
+            return self.alert(e);
+        }
+        if let Some(ed) = self.editor.as_mut() {
+            ed.point_last_argument();
+            if ed.can_point() {
+                self.session.mode = gridcraft_engine::Mode::Point;
+            }
         }
     }
 
@@ -275,6 +317,8 @@ impl SheetApp {
                 match i18n::Language::parse(code) {
                     Some(l) => {
                         self.ui.language = l;
+                        // Chart text is translated: cached primitives hold the old language.
+                        self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
                         Ok(json!({"language": l}))
                     }
                     None => Err(format!("unknown language {code:?} (use one of {})", i18n::Language::code_list(", "))),
@@ -282,10 +326,12 @@ impl SheetApp {
             }
             "app.language.english" => {
                 self.ui.language = i18n::Language::En;
+                self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
                 Ok(json!({"language": i18n::Language::En}))
             }
             "app.language.japanese" => {
                 self.ui.language = i18n::Language::Ja;
+                self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
                 Ok(json!({"language": i18n::Language::Ja}))
             }
             "ui.quickAnalysis" => crate::quick_analysis::toggle(self, p.get("open").and_then(Json::as_bool)),
@@ -305,10 +351,27 @@ impl SheetApp {
                 }
                 Ok(json!({"page": self.backstage.as_ref().map(|b| b.page.id())}))
             }
+            "ui.clearRecentFiles" => {
+                self.ui.recent.clear();
+                self.clear_recent_backstage_metadata();
+                Ok(Json::Null)
+            }
             "ui.dialog" => {
                 let name = p.get("name").and_then(Json::as_str).unwrap_or("");
                 self.open_dialog(name, p.clone());
                 Ok(json!({"dialog": self.dialog.as_ref().map(|d| d.name())}))
+            }
+            "ui.selectionMode" => {
+                // `{"mode": "extend"}` (F8), `"add"` (Shift+F8) or `"off"`; `{}` reports the mode.
+                match p.get("mode").and_then(Json::as_str) {
+                    Some(id) => match crate::grid::SelectionMode::parse(id) {
+                        Some(mode) => self.grid.set_selection_mode(mode),
+                        None => return Some(Err(format!("unknown selection mode {id:?} (use \"extend\", \"add\" or \"off\")"))),
+                    },
+                    None if p.get("mode").is_some_and(|v| !v.is_null()) => return Some(Err("`mode` must be \"extend\", \"add\" or \"off\"".into())),
+                    None => {}
+                }
+                Ok(json!({"mode": self.grid.selection_mode.id()}))
             }
             "ui.pythonMode" => {
                 // `{"on": true}` starts Python mode on the active cell (or switches the edit in

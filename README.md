@@ -29,16 +29,20 @@ See [Differences from GridCraft](#differences-from-gridcraft).
   SCAN, BYROW, BYCOL, structured table references, names, iterative calculation.
 - **Data tools.** Sort, AutoFilter, tables, conditional formatting, data validation, Flash Fill,
   outlining and subtotals, Goal Seek, Solver, Analysis ToolPak, PivotTables with GETPIVOTDATA.
-- **Charts.** Seventeen chart types with a Chart Design tab, Format pane, trendlines, data
+- **Charts.** Chart types including Pareto and 100% stacked line, with a Chart Design tab, Format pane, trendlines, data
   tables, and typed axis number formats (a scatter chart's date axis shows dates).
 - **Files.** XLSX is the native format and round-trips styles, formulas, tables, charts, pivots,
   comments, validation and print settings. CSV/TSV, legacy `.xls` (including Excel's
   "HTML format" `.xls`), XLSB and ODS import; PDF export and printing.
 - **Excel-accurate entry.** `+A1`, `-A1` and `+SUM(…)` start formulas as in Excel; `-5` stays a
-  number and a lone `-` stays text.
+  number and a lone `-` stays text. A signed entry that is no formula stays text too, so a phone
+  number such as `+49 170 1234567` can be typed as it is.
+- **Tables that grow.** Typing or pasting next to a table extends it, with its calculated columns,
+  formats and validation.
+- **Function Arguments.** *fx* (Shift+F3) shows one box per argument with live values.
 - **Agent control.** Every command is reachable over a JSON control channel, an MCP server and a
   CLI (`mac-excel-cli`).
-- **Lean.** An empty workbook uses about 31 MB of heap (see [Memory](#memory)); non-Latin
+- **Lean.** An empty workbook uses about 42 MB of heap (see [Memory](#memory)); non-Latin
   fallback fonts load only when their script appears.
 - **Private.** No update check, no update source, no telemetry. The app never phones home.
 
@@ -54,7 +58,7 @@ See [Differences from GridCraft](#differences-from-gridcraft).
 
 Do not run Cargo builds, tests, checks, Clippy, or `cargo xtask ci`, `./build.sh`, or `./package.sh` on the Mini or MacBook. Do not fall back to a local build if CI is unavailable or fails. Ask before making any local-build exception. Local smoke testing means installing and opening the downloaded CI artifact, not compiling it.
 
-On GitHub, open **Actions → Mac Excel arm64 build → Run workflow** for the intended ref. Open the successful run and download `MacExcel-<version>-macos-arm64` under **Artifacts** within seven days. Extract the inner app ZIP and move the app to Applications. The app is ad-hoc signed and not notarized. See [the build and release guide](docs/releasing.md) for validation and installation.
+On GitHub, open **Actions → Mac Excel arm64 build → Run workflow** for the intended ref. Open the successful run and download `MacExcel-<version>-macos-arm64` under **Artifacts** within seven days. Extract the inner app ZIP and move the app to Applications. That app is ad-hoc signed; run the workflow with `self_sign` for the installer signed with the personal certificate. Neither is notarized. See [the build and release guide](docs/releasing.md) for validation and installation.
 
 The [Active Cell icon](assets/app-icon/mac-excel.svg) is original vector artwork used in the Dock
 and Finder.
@@ -110,18 +114,27 @@ Measured on an Apple-silicon Mac with the release build, live process after load
 
 | Workload | Mac Excel |
 |---|---|
-| Empty workbook | 31 MB / 116 MB |
-| 40,000 rows × 10 columns (400k cells) | 93 MB / 207 MB |
+| Empty workbook | 42 MB / 64–78 MB |
+| 40,000 rows × 10 columns (400k cells) | 73 MB / 138–145 MB |
 | 200,000 rows × 10 columns (2M cells) | loads all rows |
 
 Fonts are the biggest lever: non-Latin fallback faces (macOS's Korean face alone is 55 MB,
 Simplified Chinese 23 MB) are read only the first time that script shows up in a cell, sheet name,
 comment, the cell editor, the interface language or the language picker.
 
+Footprint depends on the window size and what macOS keeps cached, so compare two builds side by
+side on one Mac. The December 2026 upstream sync left the heap unchanged. Counted in instructions,
+everyday work (opening, saving, recalculating, sorting) costs within about 1% of the build before
+it, `MINVERSE` about half, and `SORT`, `UNIQUE` and `FILTER` about a fifth less.
+
 ### Differences from GridCraft
 
 - **Identity.** Every name the app shows is Mac Excel (menus, About, messages, file properties).
 - **Private.** No update check, self-updater, update source or ArtCraft links.
+- **Upstream fixes, chosen one by one.** GridCraft changes up to 2026-12-25 were reviewed and the
+  useful ones fitted to this app. Left out: the DAX/Data Model engine, Launcher and agent control in
+  the open window, the updater, nightly builds, Linux/Windows packaging, new interface languages,
+  regional number formats, always-listed Indian-script fonts and printing a page range.
 - **Formulas.** GETPIVOTDATA computed from the pivot definition; FILTERXML with a bounded XPath 1.0
   subset; COMPLEX / IM* text formatting matching Excel; `RATE` with no payment and no root returns
   `#NUM!`; `+`/`-` formula entry and point mode share one rule in `core`.
@@ -141,7 +154,7 @@ comment, the cell editor, the interface language or the language picker.
 
 - Not verified against desktop Excel on this machine; behaviour comes from Microsoft's public
   documentation (see `docs/gaps.md` for the ranked list of gaps).
-- Ad-hoc signed, not notarized.
+- Self-signed or ad-hoc signed, not notarized.
 - Without the optional `craft-fonts` build input (`CRAFT_FONTS_DIR`), tests that draw Chinese,
   Japanese, Korean, Vietnamese or `ẞ` with egui's bundled faces are skipped (the app itself uses
   the system's fonts for them).

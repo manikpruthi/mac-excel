@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds "Mac Excel.app" for Apple Silicon (arm64), ad-hoc signed, into
+# Builds "Mac Excel.app" for Apple Silicon (arm64), signed (see the end), into
 # $HOME/Library/Caches/MacExcelBuild. Usage: ./build.sh [debug|release]  (default: debug)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -22,6 +22,9 @@ fi
 VERSION="$(awk '/^\[/ { p = ($0 == "[workspace.package]"); next } p && $1 == "version" { gsub(/[" ]/, "", $3); print $3; exit }' Cargo.toml)"
 SHORT_VERSION="${VERSION%%-*}"
 export MACOSX_DEPLOYMENT_TARGET=11.0
+# AppKit picks window looks and behaviour from the SDK a binary records. Record the one the GitHub
+# build uses (Xcode 16.4), so a local build with a newer Xcode looks and behaves the same.
+export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-Clink-arg=-Wl,-platform_version,macos,11.0,15.5"
 export GRIDCRAFT_BUILD_SHA="${GRIDCRAFT_BUILD_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}"
 export GRIDCRAFT_BUILD_DATE="${GRIDCRAFT_BUILD_DATE:-$(date -u +%Y-%m-%d)}"
 
@@ -64,9 +67,21 @@ sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" -e "s/@B
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 
-codesign --force --sign - --options runtime --entitlements packaging/macos/entitlements.plist \
-    --requirements "=designated => identifier \"$BUNDLE_ID\"" "$APP"
-codesign --force --sign - "$BUILD_DIR/mac-excel-cli"
+# Sign with the personal certificate when its private key is in the keychain, so macOS sees the same
+# app after every build; otherwise ad-hoc. Never creates a certificate.
+SIGN_SHA1="${PERSONAL_MAC_SIGN_CERT_SHA1:-B5A7080245F1506326A1C2E6323612DA91B01575}"
+if security find-identity -p codesigning | grep -qi "$SIGN_SHA1"; then
+    IDENTITY="$SIGN_SHA1"
+    REQUIREMENT="identifier \"$BUNDLE_ID\" and certificate leaf = H\"$SIGN_SHA1\""
+    echo "Signing with the personal certificate"
+else
+    IDENTITY="-"
+    REQUIREMENT="identifier \"$BUNDLE_ID\""
+    echo "Personal certificate key not in the keychain: signing ad-hoc"
+fi
+codesign --force --sign "$IDENTITY" --timestamp=none --options runtime --entitlements packaging/macos/entitlements.plist \
+    --requirements "=designated => $REQUIREMENT" "$APP"
+codesign --force --sign "$IDENTITY" --timestamp=none "$BUILD_DIR/mac-excel-cli"
 codesign --verify --strict "$APP"
 codesign --verify --strict "$BUILD_DIR/mac-excel-cli"
 

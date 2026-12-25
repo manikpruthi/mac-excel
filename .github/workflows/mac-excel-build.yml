@@ -11,16 +11,25 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: mac-excel-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
-  CARGO_BUILD_JOBS: '2'
+  CARGO_BUILD_JOBS: '3' # the arm64 macOS runner has three cores
   CARGO_INCREMENTAL: '0'
   CRAFT_FONTS_REQUIRED: '1'
 
 jobs:
   portable-checks:
-    name: Portable checks (Linux)
+    name: Portable checks (Linux, ${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Together these parts run every step of `cargo xtask ci`.
+        part: [lint, test-ui, test-rest, wasm]
     env:
       CARGO_BUILD_JOBS: '4'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -30,6 +39,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Linux build dependencies
+        if: matrix.part != 'wasm'
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
@@ -42,13 +52,64 @@ jobs:
           rustup target add wasm32-unknown-unknown
           bash packaging/ci-fonts.sh "$RUNNER_TEMP/craft-fonts"
           echo "CRAFT_FONTS_DIR=$RUNNER_TEMP/craft-fonts" >> "$GITHUB_ENV"
-      - name: Run workspace CI
+      - name: Restore compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux-${{ matrix.part }}
+      - name: Format, Clippy and repository checks
+        if: matrix.part == 'lint'
         run: |
-          cargo xtask ci
-          git diff --exit-code -- Cargo.lock
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+          for check in i18n-report assets layers "parity --check" "keytips --check"; do
+            cargo xtask $check
+          done
+      - name: UI tests
+        if: matrix.part == 'test-ui'
+        run: cargo test --locked -p gridcraft-ui-egui --lib --bins --tests
+      - name: All other tests and doctests
+        if: matrix.part == 'test-rest'
+        run: |
+          cargo test --locked --workspace --exclude gridcraft-ui-egui --lib --bins --tests
+          cargo test --locked --workspace --doc
+      - name: WebAssembly check
+        if: matrix.part == 'wasm'
+        run: cargo xtask wasm
+      - name: Lockfile is unchanged
+        run: git diff --exit-code -- Cargo.lock
+
+  macos-native-tests:
+    name: Native tests (macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned Rust and fonts
+        run: |
+          test "$(uname -m)" = arm64
+          rustup show
+          bash packaging/ci-fonts.sh "$RUNNER_TEMP/craft-fonts"
+          echo "CRAFT_FONTS_DIR=$RUNNER_TEMP/craft-fonts" >> "$GITHUB_ENV"
+      - name: Restore compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos-tests
+      # The test profile, not the release one: these check behaviour, and release LTO only made them slow.
+      - name: Run native AppKit, file ACL and sandbox tests
+        run: |
+          cargo test --locked --target aarch64-apple-darwin -p gridcraft --test mac_menu_appkit
+          cargo test --locked --target aarch64-apple-darwin -p gridcraft-engine --lib io::tests::save_retains_macos_file_acl -- --exact
+          cargo test --locked --target aarch64-apple-darwin -p gridcraft-sandbox --lib
 
   macos-arm64:
-    name: Native checks and release app (macOS arm64)
+    name: Release app (macOS arm64)
     runs-on: macos-15
     timeout-minutes: 60
     outputs:
@@ -69,11 +130,10 @@ jobs:
           echo "CRAFT_FONTS_DIR=$RUNNER_TEMP/craft-fonts" >> "$GITHUB_ENV"
           echo "MAC_EXCEL_BUILD_DIR=$RUNNER_TEMP/mac-excel-build" >> "$GITHUB_ENV"
           df -h .
-      - name: Run native AppKit, file ACL and sandbox tests
-        run: |
-          cargo test --locked --release --target aarch64-apple-darwin -p gridcraft --test mac_menu_appkit
-          cargo test --locked --release --target aarch64-apple-darwin -p gridcraft-engine --lib io::tests::save_retains_macos_file_acl -- --exact
-          cargo test --locked --release --target aarch64-apple-darwin -p gridcraft-sandbox --lib
+      - name: Restore compiled dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos-release
       - name: Build, verify and archive the release app
         id: archive
         run: |
@@ -98,10 +158,9 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-
   personal-sign:
     name: Sign personal DMG (macOS arm64)
-    needs: [portable-checks, macos-arm64]
+    needs: [portable-checks, macos-native-tests, macos-arm64]
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' && github.repository == 'manikpruthi/mac-excel' && github.actor == 'manikpruthi' && github.triggering_actor == 'manikpruthi' && inputs.self_sign }}
     runs-on: macos-15
     timeout-minutes: 30

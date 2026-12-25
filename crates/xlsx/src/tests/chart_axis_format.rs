@@ -17,14 +17,14 @@ const SCATTER: &str = r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.or
 
 #[test]
 fn typed_axis_formats_are_read_from_a_scatter_chart() {
-    let c = read_chart(&parse(SCATTER.as_bytes()).unwrap()).unwrap();
+    let c = read_chart(&parse(SCATTER.as_bytes()).unwrap()).unwrap().0;
     assert_eq!(c.x_number_format.as_deref(), Some("mmm-yy"));
     assert_eq!(c.y_number_format.as_deref(), Some("0.0"));
 }
 
 #[test]
 fn typed_axis_formats_survive_xlsx_save_and_reopen() {
-    let mut c = read_chart(&parse(SCATTER.as_bytes()).unwrap()).unwrap();
+    let mut c = read_chart(&parse(SCATTER.as_bytes()).unwrap()).unwrap().0;
     c.id = 1;
     let mut wb = Workbook::new();
     wb.sheet_mut(0).unwrap().charts.push(c);
@@ -43,6 +43,6 @@ fn typed_axis_formats_survive_xlsx_save_and_reopen() {
 #[test]
 fn a_source_linked_general_axis_is_left_to_the_cells() {
     let xml = SCATTER.replace("formatCode=\"mmm-yy\" sourceLinked=\"0\"", "formatCode=\"General\" sourceLinked=\"1\"");
-    let c = read_chart(&parse(xml.as_bytes()).unwrap()).unwrap();
+    let c = read_chart(&parse(xml.as_bytes()).unwrap()).unwrap().0;
     assert_eq!(c.x_number_format, None);
 }

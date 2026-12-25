@@ -28,6 +28,16 @@ fn book(privacy: bool) -> Workbook {
             visible: false,
             dates: vec![],
             note_box: None,
+            other_threads: vec![gridcraft_model::CommentThread {
+                author: "Cleo".into(),
+                text: "Another thread".into(),
+                replies: vec![("Dev".into(), "Its reply".into())],
+                uid: Default::default(),
+                resolved: false,
+                dates: vec![],
+            }],
+            preserved_note_text: None,
+            uid: Default::default(),
         },
     );
     sheet.comments.insert(
@@ -41,6 +51,9 @@ fn book(privacy: bool) -> Workbook {
             visible: false,
             dates: vec![],
             note_box: None,
+            other_threads: vec![],
+            preserved_note_text: None,
+            uid: Default::default(),
         },
     );
     Workbook {
@@ -73,7 +86,11 @@ fn privacy_omits_the_author_company_and_people() {
     assert!(!core.contains("dc:creator"), "{core}");
     assert!(!app.contains("Acme"), "{app}");
     assert!(!app.contains("Company"), "{app}");
-    assert!(!comments.contains("Ann"), "{comments}");
+    for name in ["Ann", "Bob", "Cleo", "Dev"] {
+        assert!(!comments.contains(name), "{comments}");
+        assert!(!threaded.contains(name), "{threaded}");
+        assert!(!part(&bytes, "xl/persons/person.xml").contains(name), "{name}");
+    }
     assert!(comments.contains("<author>Author</author>"), "{comments}");
     assert!(!threaded.contains("Ann") && !threaded.contains("Bob"), "{threaded}");
     let people = part(&bytes, "xl/persons/person.xml");

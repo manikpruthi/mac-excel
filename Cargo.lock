@@ -2862,6 +2862,7 @@ version = "1.0.0"
 dependencies = [
  "gridcraft-calc",
  "gridcraft-core",
+ "gridcraft-formula",
  "gridcraft-model",
  "gridcraft-numfmt",
  "serde",
@@ -2913,8 +2914,10 @@ dependencies = [
  "same-file",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "unicode-segmentation",
+ "url",
  "web-time",
  "zip",
 ]
@@ -2926,6 +2929,7 @@ dependencies = [
  "gridcraft-core",
  "serde",
  "thiserror 2.0.21",
+ "unicode-general-category",
 ]
 
 [[package]]
@@ -2967,6 +2971,7 @@ dependencies = [
  "gridcraft-numfmt",
  "serde",
  "serde_json",
+ "sha1 0.11.0",
  "sha2 0.11.1",
  "thiserror 2.0.21",
 ]
